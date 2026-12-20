@@ -110,16 +110,28 @@ Para gerar o site manualmente: `npm run build:web`. O resultado fica na pasta `d
    ```
 
    Envie o arquivo `.aab` gerado para a faixa **Teste interno** da Play Console.
-4. Crie a assinatura em **Monetizar › Produtos › Assinaturas**:
-   - ID do produto: `assinatura_mensal` (o mesmo de `EXPO_PUBLIC_PLAY_SUBSCRIPTION_ID`);
-   - um plano base mensal com o preço que você quiser cobrar.
+4. Crie as **3 assinaturas** em **Monetizar › Produtos › Assinaturas**, uma por plano. Os IDs precisam ser exatamente estes (estão em `src/lib/plans.ts` e `supabase/functions/_shared/play.ts`):
+
+   | ID do produto        | Plano        | Plano base `mensal`        | Plano base `anual`          |
+   | -------------------- | ------------ | -------------------------- | --------------------------- |
+   | `plano_essencial`    | Essencial    | R$ 30,00, renova todo mês  | R$ 300,00, renova todo ano  |
+   | `plano_profissional` | Profissional | R$ 65,00, renova todo mês  | R$ 650,00, renova todo ano  |
+   | `plano_premium`      | Premium      | R$ 90,00, renova todo mês  | R$ 900,00, renova todo ano  |
+
+   Em cada produto, crie os **dois planos base** com os IDs `mensal` e `anual` (tipo "renovação automática") e ative os dois. O anual sai com 2 meses grátis. Não crie teste grátis no Play: os 30 dias grátis já são dados pelo próprio app.
+
+   **Troca de plano:** o app usa a substituição de assinatura do Google Play. A empresa pode subir, descer ou passar de mensal para anual a qualquer momento; a troca vale na hora e o valor que sobrou do plano antigo vira dias no novo ("with-time-proration"). Não é preciso configurar nada para isso no Play Console.
+
+   **Implantação (R$ 150):** não é cobrada pelo Google Play. Combine pelo WhatsApp de suporte (`EXPO_PUBLIC_SUPPORT_WHATSAPP`); no plano anual ela é grátis.
+
+   Quem já assinava o produto antigo `assinatura_mensal` continua valendo e conta como plano Profissional.
 5. Crie uma conta de serviço:
    1. No Google Cloud, em **IAM › Contas de serviço**, crie a conta e gere uma chave JSON.
    2. Na Play Console, em **Usuários e permissões**, convide o e-mail dessa conta com acesso a "Ver dados financeiros" e "Gerenciar pedidos e assinaturas".
 6. Configure os segredos no Supabase:
 
    ```powershell
-   npx supabase secrets set PLAY_PACKAGE_NAME=com.agendacerta.app PLAY_SUBSCRIPTION_IDS=assinatura_mensal PLAY_WEBHOOK_SECRET=invente-uma-senha-longa
+   npx supabase secrets set PLAY_PACKAGE_NAME=com.agendacerta.app PLAY_WEBHOOK_SECRET=invente-uma-senha-longa
    ```
 
    ```powershell
@@ -140,8 +152,8 @@ Para gerar o site manualmente: `npm run build:web`. O resultado fica na pasta `d
 
 ### Como a empresa paga
 
-- No **Android**: Plano › Assinar. O Google cobra, o servidor confere a compra no Google e ativa a assinatura.
-- No **computador ou iPhone**: o painel funciona normalmente, mas o botão de assinar só existe no app Android. Isso segue a regra do Google Play: assinaturas vendidas no app passam pelo Google, que fica com 15% no primeiro ano.
+- No **Android**: aba Plano › escolha Mensal ou Anual › Assinar (ou trocar de) Essencial, Profissional ou Premium. O Google cobra, o servidor confere a compra no Google e grava o plano e o período da empresa.
+- No **computador ou iPhone**: o painel funciona normalmente e mostra os planos, mas o botão de assinar só existe no app Android. No modo demonstração os botões simulam a escolha do plano, para testar os recursos de cada um. Isso segue a regra do Google Play: assinaturas vendidas no app passam pelo Google, que fica com 15% no primeiro ano.
 - Sem assinatura ativa, a empresa some das buscas, mas os dados ficam guardados.
 
 ---

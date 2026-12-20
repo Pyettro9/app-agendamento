@@ -41,10 +41,48 @@ async function googleAccessToken(): Promise<string> {
   return json.access_token;
 }
 
+// ---------------------------------------------------------------------
+// Planos: mesmos IDs de src/lib/plans.ts (PLAY_PRODUCT_IDS) e dos planos base
+// de src/lib/billing.ts — mantenha iguais. Só estes produtos são aceitos.
+// ---------------------------------------------------------------------
+export type PlanId = 'essencial' | 'profissional' | 'premium';
+export type BillingPeriod = 'monthly' | 'yearly';
+
+export const PRODUCT_PLANS: Record<string, PlanId> = {
+  plano_essencial: 'essencial',
+  plano_profissional: 'profissional',
+  plano_premium: 'premium',
+  // Produto antigo único: quem já assinava continua no Profissional.
+  assinatura_mensal: 'profissional',
+};
+
+export const BASE_PLAN_PERIODS: Record<string, BillingPeriod> = {
+  mensal: 'monthly',
+  anual: 'yearly',
+};
+
+export function isKnownProduct(productId: unknown): productId is string {
+  return typeof productId === 'string' && Object.prototype.hasOwnProperty.call(PRODUCT_PLANS, productId);
+}
+
+export function planFromProductId(productId: string | null | undefined): PlanId | null {
+  return productId && isKnownProduct(productId) ? PRODUCT_PLANS[productId] : null;
+}
+
+/** Plano base desconhecido (ex.: produto antigo sem "anual") conta como mensal. */
+export function periodFromBasePlanId(basePlanId: string | null | undefined): BillingPeriod {
+  return (basePlanId && BASE_PLAN_PERIODS[basePlanId]) || 'monthly';
+}
+
 export type PlayState = {
   status: 'active' | 'past_due' | 'canceled' | 'expired';
   productId: string | null;
+  basePlanId: string | null;
+  plan: PlanId | null;
+  period: BillingPeriod;
   expiry: string | null;
+  /** Token da assinatura substituída (troca de plano), se houver. */
+  linkedPurchaseToken: string | null;
 };
 
 /** Consulta purchases.subscriptionsv2 e traduz para o status do nosso banco. */
@@ -58,7 +96,11 @@ export async function fetchPlaySubscription(purchaseToken: string): Promise<Play
   );
   if (!res.ok) throw new Error(`Google Play respondeu ${res.status}`);
   const sub = await res.json();
-  const line = (sub.lineItems ?? [])[0] ?? {};
+  // Na troca de plano pode haver mais de um item; vale o que vence por último.
+  const items: any[] = sub.lineItems ?? [];
+  const line = items.reduce((a, b) => (String(b.expiryTime ?? '') > String(a.expiryTime ?? '') ? b : a), items[0] ?? {});
+  const productId: string | null = line.productId ?? null;
+  const basePlanId: string | null = line.offerDetails?.basePlanId ?? null;
   const map: Record<string, PlayState['status']> = {
     SUBSCRIPTION_STATE_ACTIVE: 'active',
     SUBSCRIPTION_STATE_IN_GRACE_PERIOD: 'past_due',
@@ -70,8 +112,12 @@ export async function fetchPlaySubscription(purchaseToken: string): Promise<Play
   };
   return {
     status: map[sub.subscriptionState] ?? 'expired',
-    productId: line.productId ?? null,
+    productId,
+    basePlanId,
+    plan: planFromProductId(productId),
+    period: periodFromBasePlanId(basePlanId),
     expiry: line.expiryTime ?? null,
+    linkedPurchaseToken: sub.linkedPurchaseToken ?? null,
   };
 }
 
