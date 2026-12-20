@@ -1,0 +1,277 @@
+import { getSupabase } from '../lib/supabase';
+import { normalize } from '../lib/format';
+import type {
+  Appointment,
+  Business,
+  BusinessHours,
+  Category,
+  Profile,
+  Service,
+  Subscription,
+} from '../lib/types';
+import { categoryIdsMatchingText, descendantIds, type Api } from './types';
+
+const BUSINESS_COLS =
+  'id, owner_id, name, description, category_id, phone, whatsapp, address, city, state, lat, lng, logo_url, requires_confirmation, slot_interval_min, is_published';
+
+function fail(error: { message: string } | null): void {
+  if (error) throw new Error(translateError(error.message));
+}
+
+function translateError(msg: string): string {
+  if (msg.includes('Invalid login credentials')) return 'E-mail ou senha incorretos.';
+  if (msg.includes('User already registered')) return 'Este e-mail já está cadastrado.';
+  if (msg.includes('Email not confirmed')) return 'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).';
+  if (msg.includes('Password should be')) return 'A senha precisa ter pelo menos 6 caracteres.';
+  if (msg.includes('appointments_no_overlap')) return 'Esse horário acabou de ser ocupado. Escolha outro.';
+  return msg;
+}
+
+/** Postgres "HH:MM:SS" -> "HH:MM" */
+const hm = (t: string | null) => (t ? t.slice(0, 5) : null);
+
+async function uid(): Promise<string> {
+  const { data } = await getSupabase().auth.getSession();
+  const id = data.session?.user.id;
+  if (!id) throw new Error('Faça login para continuar.');
+  return id;
+}
+
+export const supabaseApi: Api = {
+  mode: 'supabase',
+
+  async getSessionUserId() {
+    const { data } = await getSupabase().auth.getSession();
+    return data.session?.user.id ?? null;
+  },
+
+  onAuthChange(cb) {
+    const { data } = getSupabase().auth.onAuthStateChange((_e, session) => cb(session?.user.id ?? null));
+    return () => data.subscription.unsubscribe();
+  },
+
+  async signUp({ email, password, fullName, phone, role }) {
+    const { data, error } = await getSupabase().auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { full_name: fullName.trim(), phone: phone.trim() || null, role } },
+    });
+    fail(error);
+    return { needsEmailConfirmation: !data.session };
+  },
+
+  async signIn(email, password) {
+    const { error } = await getSupabase().auth.signInWithPassword({ email: email.trim(), password });
+    fail(error);
+  },
+
+  async signOut() {
+    await getSupabase().auth.signOut();
+  },
+
+  async resetPassword(email) {
+    const { error } = await getSupabase().auth.resetPasswordForEmail(email.trim());
+    fail(error);
+  },
+
+  async getMyProfile() {
+    const { data: s } = await getSupabase().auth.getSession();
+    const id = s.session?.user.id;
+    if (!id) return null;
+    const { data, error } = await getSupabase().from('profiles').select('id, full_name, phone, role').eq('id', id).maybeSingle();
+    fail(error);
+    return (data as Profile) ?? null;
+  },
+
+  async updateMyProfile(input) {
+    const { error } = await getSupabase().from('profiles').update(input).eq('id', await uid());
+    fail(error);
+  },
+
+  async deleteAccount() {
+    const { error } = await getSupabase().functions.invoke('delete-account', { body: {} });
+    if (error) throw new Error('Não foi possível excluir a conta. Tente novamente.');
+    await getSupabase().auth.signOut();
+  },
+
+  async listCategories() {
+    const { data, error } = await getSupabase().from('categories').select('*').order('sort');
+    fail(error);
+    return (data ?? []) as Category[];
+  },
+
+  async listCities() {
+    const { data, error } = await getSupabase().from('businesses').select('city').limit(1000);
+    fail(error);
+    const set = new Map<string, string>();
+    for (const r of data ?? []) {
+      const c = String(r.city ?? '').trim();
+      if (c) set.set(normalize(c), c);
+    }
+    return [...set.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  },
+
+  async searchBusinesses({ city, categoryId, text }, categories) {
+    let q = getSupabase().from('businesses').select(BUSINESS_COLS).eq('is_published', true).limit(100);
+    if (city?.trim()) q = q.ilike('city', city.trim());
+    if (categoryId != null) q = q.in('category_id', descendantIds(categoryId, categories));
+    if (text?.trim()) {
+      const safe = text.trim().replace(/[%,()*]/g, ' ');
+      const catIds = categoryIdsMatchingText(text, categories, normalize);
+      const parts = [`name.ilike.%${safe}%`, `description.ilike.%${safe}%`];
+      if (catIds.length) parts.push(`category_id.in.(${catIds.join(',')})`);
+      q = q.or(parts.join(','));
+    }
+    const { data, error } = await q.order('name');
+    fail(error);
+    return (data ?? []) as Business[];
+  },
+
+  async getBusiness(id) {
+    const { data, error } = await getSupabase().from('businesses').select(BUSINESS_COLS).eq('id', id).maybeSingle();
+    fail(error);
+    return (data as Business) ?? null;
+  },
+
+  async getMyBusiness() {
+    const id = await uid();
+    const { data, error } = await getSupabase().from('businesses').select(BUSINESS_COLS).eq('owner_id', id).maybeSingle();
+    fail(error);
+    return (data as Business) ?? null;
+  },
+
+  async saveMyBusiness(input) {
+    const owner_id = await uid();
+    const existing = await this.getMyBusiness();
+    if (existing) {
+      const { data, error } = await getSupabase().from('businesses').update(input).eq('id', existing.id).select(BUSINESS_COLS).single();
+      fail(error);
+      return data as Business;
+    }
+    const { data, error } = await getSupabase().from('businesses').insert({ ...input, owner_id }).select(BUSINESS_COLS).single();
+    fail(error);
+    return data as Business;
+  },
+
+  async listServices(businessId, includeInactive = false) {
+    let q = getSupabase().from('services').select('*').eq('business_id', businessId);
+    if (!includeInactive) q = q.eq('active', true);
+    const { data, error } = await q.order('name');
+    fail(error);
+    return (data ?? []) as Service[];
+  },
+
+  async saveService(businessId, { id, ...rest }) {
+    const sb = getSupabase().from('services');
+    const { data, error } = id
+      ? await sb.update(rest).eq('id', id).select('*').single()
+      : await sb.insert({ ...rest, business_id: businessId }).select('*').single();
+    fail(error);
+    return data as Service;
+  },
+
+  async deleteService(id) {
+    // Serviços com histórico de agendamentos só são desativados.
+    const { error } = await getSupabase().from('services').update({ active: false }).eq('id', id);
+    fail(error);
+  },
+
+  async getHours(businessId) {
+    const { data, error } = await getSupabase().from('business_hours').select('*').eq('business_id', businessId).order('weekday');
+    fail(error);
+    return (data ?? []).map((h) => ({
+      weekday: h.weekday,
+      closed: h.closed,
+      opens: hm(h.opens),
+      closes: hm(h.closes),
+      break_start: hm(h.break_start),
+      break_end: hm(h.break_end),
+    })) as BusinessHours[];
+  },
+
+  async saveHours(businessId, hours) {
+    const rows = hours.map((h) => ({
+      business_id: businessId,
+      weekday: h.weekday,
+      closed: h.closed,
+      opens: h.closed ? null : h.opens,
+      closes: h.closed ? null : h.closes,
+      break_start: h.closed ? null : h.break_start,
+      break_end: h.closed ? null : h.break_end,
+    }));
+    const { error } = await getSupabase().from('business_hours').upsert(rows, { onConflict: 'business_id,weekday' });
+    fail(error);
+  },
+
+  async getBusySlots(businessId, from, to) {
+    const { data, error } = await getSupabase().rpc('get_busy_slots', {
+      p_business: businessId,
+      p_from: from.toISOString(),
+      p_to: to.toISOString(),
+    });
+    fail(error);
+    return data ?? [];
+  },
+
+  async createAppointment({ businessId, serviceId, startsAt, notes }) {
+    const client_id = await uid();
+    const { data, error } = await getSupabase()
+      .from('appointments')
+      .insert({
+        business_id: businessId,
+        service_id: serviceId,
+        client_id,
+        starts_at: startsAt.toISOString(),
+        // ends_at e status são definidos pelo servidor; enviamos um valor provisório válido
+        ends_at: new Date(startsAt.getTime() + 60_000).toISOString(),
+        notes: notes ?? '',
+      })
+      .select('*')
+      .single();
+    fail(error);
+    return data as Appointment;
+  },
+
+  async listMyAppointments() {
+    const id = await uid();
+    const { data, error } = await getSupabase()
+      .from('appointments')
+      .select('*, businesses(name)')
+      .eq('client_id', id)
+      .order('starts_at', { ascending: false })
+      .limit(200);
+    fail(error);
+    return (data ?? []).map((a: any) => ({ ...a, business_name: a.businesses?.name })) as Appointment[];
+  },
+
+  async listBusinessAppointments(businessId, from, to) {
+    const { data, error } = await getSupabase()
+      .from('appointments')
+      .select('*')
+      .eq('business_id', businessId)
+      .gte('starts_at', from.toISOString())
+      .lt('starts_at', to.toISOString())
+      .order('starts_at');
+    fail(error);
+    return (data ?? []) as Appointment[];
+  },
+
+  async setAppointmentStatus(id, status) {
+    const { error } = await getSupabase().from('appointments').update({ status }).eq('id', id);
+    fail(error);
+  },
+
+  async getSubscription(businessId) {
+    const { data, error } = await getSupabase().from('subscriptions').select('*').eq('business_id', businessId).maybeSingle();
+    fail(error);
+    return (data as Subscription) ?? null;
+  },
+
+  async verifyPlayPurchase({ productId, purchaseToken }) {
+    const { data, error } = await getSupabase().functions.invoke('verify-play-purchase', {
+      body: { productId, purchaseToken },
+    });
+    if (error) throw new Error('Não foi possível validar a assinatura. Tente novamente.');
+    return data as Subscription;
+  },
+};

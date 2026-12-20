@@ -1,25 +1,50 @@
 {
   "expo": {
-    "name": "app-agendamento-tmp",
-    "slug": "app-agendamento-tmp",
+    "name": "Agenda Certa",
+    "slug": "agenda-certa",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.agendacerta.app"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#E3F4EF",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.agendacerta.app",
+      "versionCode": 1
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "name": "Agenda Certa",
+      "shortName": "Agenda Certa",
+      "themeColor": "#0E7C66",
+      "backgroundColor": "#F6F7F9",
+      "lang": "pt-BR"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-web-browser",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Usamos sua localização para mostrar empresas da sua cidade."
+        }
+      ],
+      "expo-iap",
+      "expo-font"
+    ],
+    "scheme": "agendacerta",
+    "experiments": {
+      "typedRoutes": false
     }
   }
 }
