@@ -29,7 +29,7 @@ export default function PaginaPublica() {
   const [day, setDay] = useState<Date>(startOfDay(new Date()));
   const [busy, setBusy] = useState<BusySlot[]>([]);
   const [slot, setSlot] = useState<Slot | null>(null);
-  const [name, setName] = useState(profile?.full_name ?? '');
+  const [name, setName] = useState(profile?.role === 'client' ? profile.full_name : '');
   const [loading, setLoading] = useState(true);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -74,7 +74,7 @@ export default function PaginaPublica() {
   }, [slug, days]);
 
   useEffect(() => {
-    if (profile?.full_name) setName((n) => n || profile.full_name);
+    if (profile?.role === 'client' && profile.full_name) setName((n) => n || profile.full_name);
   }, [profile]);
 
   const loadBusy = (d: Date) => {
@@ -272,7 +272,10 @@ export default function PaginaPublica() {
                         key={s.label}
                         accessibilityRole="button"
                         accessibilityState={{ selected: active }}
-                        onPress={() => setSlot(s)}
+                        onPress={() => {
+                          setSlot(s);
+                          setError('');
+                        }}
                         style={[styles.chip, active && { backgroundColor: brand, borderColor: brand }]}
                       >
                         <Text style={[styles.chipText, active && { color: onBrand }]}>{s.label}</Text>

@@ -87,7 +87,7 @@ function BloqueiosConteudo() {
     if (isDayBlocked(day, blocks)) return setError('Esse dia já está bloqueado.');
     run(
       () => api.addTimeBlocks(business.id, [{ kind: 'day', starts_at: day, ends_at: addDays(day, 1), reason: reason.trim() || 'Folga' }]),
-      `Folga marcada em ${formatDate(day)}. Os horários desse dia não aparecem mais para os clientes.`,
+      `Folga marcada em ${formatDate(day)} — os horários desse dia não aparecem mais para os clientes.`,
     ).then(() => setReason(''));
   };
 

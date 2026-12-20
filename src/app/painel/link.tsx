@@ -25,6 +25,7 @@ function MeuLinkConteudo() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [copyMsg, setCopyMsg] = useState('');
 
   useEffect(() => {
     if (business) {
@@ -70,13 +71,18 @@ function MeuLinkConteudo() {
     }
   };
 
-  const copy = async () => {
-    const direct = await copyText(url);
-    if (direct) setMsg('Link copiado!');
+  const showResult = (r: 'copied' | 'shared' | 'failed') => {
+    if (r === 'copied') setCopyMsg('Link copiado! Agora é só colar na bio ou na conversa.');
+    else if (r === 'failed') setCopyMsg('Não deu para copiar automaticamente. Selecione o link acima e copie.');
+    else setCopyMsg('');
   };
 
+  const copy = () => copyText(url).then(showResult);
+
   const share = () =>
-    shareText(`Agende seu horário com ${business.name} pelo link:`, url).catch(() => setError('Não foi possível compartilhar.'));
+    shareText(`Agende seu horário com ${business.name} pelo link:`, url)
+      .then(showResult)
+      .catch(() => setError('Não foi possível compartilhar.'));
 
   return (
     <Screen>
@@ -96,6 +102,7 @@ function MeuLinkConteudo() {
             <Button title="Compartilhar" small variant="outline" onPress={share} />
             <Button title="Ver minha página" small variant="ghost" onPress={() => router.push(`/e/${savedSlug}`)} />
           </Row>
+          {copyMsg ? <Muted style={{ marginTop: space(2) }}>{copyMsg}</Muted> : null}
         </Card>
       ) : null}
 
