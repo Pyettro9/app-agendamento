@@ -78,7 +78,7 @@ function seed(): DB {
     s.services.forEach(([name, dur, price], j) =>
       db.services.push({ id: `s-${i}-${j}`, business_id: bizId, name, description: '', duration_min: dur, price_cents: price, active: true }),
     );
-    db.subscriptions.push({ business_id: bizId, status: 'trial', provider: null, product_id: null, current_period_end: inDays(30) });
+    db.subscriptions.push({ business_id: bizId, status: 'trial', provider: null, product_id: null, current_period_end: inDays(30), plan: 'premium', billing_period: 'monthly' });
   });
   return db;
 }
@@ -218,7 +218,7 @@ export const demoApi: Api = {
     else {
       b = { ...input, id: rid(), owner_id: u.id };
       db.businesses.push(b);
-      db.subscriptions.push({ business_id: b.id, status: 'trial', provider: null, product_id: null, current_period_end: inDays(30) });
+      db.subscriptions.push({ business_id: b.id, status: 'trial', provider: null, product_id: null, current_period_end: inDays(30), plan: 'premium', billing_period: 'monthly' });
     }
     await save();
     return b;

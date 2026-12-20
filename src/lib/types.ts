@@ -84,6 +84,9 @@ export type Subscription = {
   provider: 'google_play' | 'manual' | null;
   product_id: string | null;
   current_period_end: string | null;
+  /** Plano contratado (no teste grátis vale como premium). */
+  plan?: import('./plans').PlanId;
+  billing_period?: 'monthly' | 'yearly';
 };
 
 export type BusySlot = { starts_at: string; ends_at: string };
