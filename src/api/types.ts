@@ -13,6 +13,10 @@ import type {
   ServiceInput,
   Subscription,
 } from '../lib/types';
+import type { ClientSummary, MonthlyReport, ReportAppointment } from '../lib/reports';
+
+/** Recursos Premium que leem o histórico de agendamentos. */
+export type PremiumHistoryFeature = 'lembrete_whatsapp' | 'relatorios' | 'clientes_sumidos' | 'exportar';
 
 export type SignUpInput = {
   email: string;
@@ -68,7 +72,20 @@ export interface Api {
   getSubscription(businessId: string): Promise<Subscription | null>;
   /** Envia a compra do Google Play para o servidor validar e ativar a assinatura. */
   verifyPlayPurchase(input: { productId: string; purchaseToken: string }): Promise<Subscription>;
+
+  // Premium
+  /** Agendamentos do período com o preço do serviço. Falha se o plano não libera `feature`. */
+  listPremiumAppointments(businessId: string, from: Date, to: Date, feature: PremiumHistoryFeature): Promise<ReportAppointment[]>;
+  /** Relatório do mês (month: 0 = janeiro). */
+  getMonthlyReport(businessId: string, year: number, month: number): Promise<MonthlyReport>;
+  /** Clientes cujo último atendimento concluído foi há mais de `months` meses (padrão 6). */
+  listLostClients(businessId: string, months?: number): Promise<ClientSummary[]>;
+  /** Todos os clientes que já agendaram, agrupados por telefone (para a planilha). */
+  listClientSummaries(businessId: string): Promise<ClientSummary[]>;
 }
+
+/** Quanto do histórico os recursos Premium olham (clientes sumidos e planilha de clientes). */
+export const PREMIUM_HISTORY_YEARS = 3;
 
 /** Ids de uma categoria e de todas as subcategorias abaixo dela. */
 export function descendantIds(rootId: number, categories: Category[]): number[] {

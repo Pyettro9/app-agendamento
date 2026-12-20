@@ -4,6 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CATEGORY_TREE, type CategorySeed } from '../data/categories';
 import { defaultHours, toMinutes } from '../lib/availability';
 import { normalize } from '../lib/format';
+import { planHas, TRIAL_PLAN, type PlanId } from '../lib/plans';
+import type { ReportAppointment } from '../lib/reports';
 import type {
   Appointment,
   Business,
@@ -13,6 +15,7 @@ import type {
   Service,
   Subscription,
 } from '../lib/types';
+import { premiumMethods } from './premium';
 import { categoryIdsMatchingText, descendantIds, type Api } from './types';
 
 const KEY = 'demo-db-v1';
@@ -26,6 +29,8 @@ type DB = {
   hours: Record<string, BusinessHours[]>;
   appointments: Appointment[];
   subscriptions: Subscription[];
+  /** Histórico de exemplo dos relatórios Premium já foi criado. */
+  premiumHistory?: boolean;
 };
 
 const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -80,8 +85,102 @@ function seed(): DB {
     );
     db.subscriptions.push({ business_id: bizId, status: 'trial', provider: null, product_id: null, current_period_end: inDays(30), plan: 'premium', billing_period: 'monthly' });
   });
+  addPremiumHistory(db);
   return db;
 }
+
+// --- Premium: histórico de exemplo ------------------------------------------
+// Cria ~1 ano de atendimentos para a "Barbearia Navalha de Ouro" (empresa@demo.com):
+// clientes frequentes nos últimos 8 meses, clientes que sumiram há 7–12 meses e
+// alguns horários marcados para hoje e amanhã (para testar os lembretes).
+const HISTORY_CLIENTS = [
+  'Lucas Almeida', 'Rafael Costa', 'Gabriel Souza', 'Mateus Oliveira', 'Pedro Henrique', 'Thiago Martins', 'Bruno Ferreira',
+  'Felipe Rocha', 'Gustavo Lima', 'André Santos', 'Diego Ribeiro', 'Rodrigo Carvalho', 'Vinícius Araújo', 'Leonardo Gomes',
+  'Eduardo Barbosa', 'Caio Mendes',
+];
+const LOST_CLIENTS = ['Marcelo Pinto', 'Fábio Teixeira', 'Ricardo Nunes', 'Sérgio Moreira', 'Paulo Vieira', 'Otávio Freitas'];
+
+function addPremiumHistory(db: DB) {
+  db.premiumHistory = true;
+  const biz = db.businesses.find((b) => b.id === 'b-0');
+  if (!biz) return;
+  const services = db.services.filter((s) => s.business_id === biz.id);
+  if (!services.length) return;
+  let x = 20261220;
+  const rand = () => (x = (x * 16807) % 2147483647) / 2147483647;
+  const pick = <T,>(arr: T[]) => arr[Math.floor(rand() * arr.length)];
+  const phone = (i: number) => `1198${String(7000000 + i * 1371).slice(0, 7)}`;
+  const taken = new Set(
+    db.appointments.filter((a) => a.business_id === biz.id).map((a) => new Date(a.starts_at).toISOString().slice(0, 13)),
+  );
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const add = (day: Date, hour: number, name: string, idx: number, past: boolean, forced?: Appointment['status']) => {
+    const start = new Date(day);
+    start.setHours(hour, 0, 0, 0);
+    const k = start.toISOString().slice(0, 13);
+    if (taken.has(k)) return;
+    taken.add(k);
+    const svc = pick(services);
+    const r = rand();
+    const status: Appointment['status'] = forced ?? (past
+      ? r < 0.09 ? 'no_show' : r < 0.18 ? 'cancelled' : 'completed'
+      : r < 0.25 ? 'pending' : 'confirmed');
+    db.appointments.push({
+      id: `h-${k}-${idx}`, business_id: biz.id, service_id: svc.id, client_id: `c-hist-${idx}`, service_name: svc.name,
+      client_name: name, client_phone: phone(idx), starts_at: start.toISOString(),
+      ends_at: new Date(start.getTime() + Math.min(svc.duration_min, 60) * 60000).toISOString(), status, notes: '',
+    });
+  };
+  // Mais movimento no fim da tarde e no fim de semana, como numa barbearia de verdade.
+  const hoursFor = (wd: number) => (wd === 6 ? [9, 10, 11, 12] : [9, 10, 11, 13, 14, 15, 16, 17, 17, 16, 15]);
+
+  for (let d = -245; d <= 1; d++) {
+    const day = new Date(today);
+    day.setDate(day.getDate() + d);
+    const wd = day.getDay();
+    if (wd === 0) continue;
+    const past = d < 0;
+    const n = d >= 0 ? 4 : (wd === 5 || wd === 6 ? 4 : 2) + Math.floor(rand() * 3);
+    for (let i = 0; i < n; i++) {
+      const idx = Math.floor(rand() * HISTORY_CLIENTS.length);
+      add(day, pick(hoursFor(wd)), HISTORY_CLIENTS[idx], idx, past);
+    }
+  }
+  // Clientes que pararam de vir: 2 a 4 visitas entre 12 e 7 meses atrás.
+  LOST_CLIENTS.forEach((name, j) => {
+    const idx = 100 + j;
+    const visits = 2 + (j % 3);
+    for (let v = 0; v < visits; v++) {
+      const day = new Date(today);
+      day.setDate(day.getDate() - (215 + j * 20 + v * 28));
+      if (day.getDay() === 0) day.setDate(day.getDate() + 1);
+      for (const h of [10, 14, 15, 16, 11]) {
+        if (taken.has(new Date(new Date(day).setHours(h, 0, 0, 0)).toISOString().slice(0, 13))) continue;
+        add(day, h, name, idx, true, 'completed');
+        break;
+      }
+    }
+  });
+}
+
+function demoPlan(db: DB, bizId: string): PlanId | null {
+  const s = db.subscriptions.find((x) => x.business_id === bizId);
+  if (!s || !isActive(db, bizId)) return null;
+  return s.status === 'trial' ? TRIAL_PLAN : (s.plan ?? 'profissional');
+}
+
+const listPremiumAppointments: Api['listPremiumAppointments'] = async (businessId, from, to, feature) => {
+  const u = await me();
+  const db = await load();
+  if (!db.businesses.some((b) => b.id === businessId && b.owner_id === u.id)) throw new Error('Sem permissão');
+  if (!planHas(demoPlan(db, businessId), feature)) throw new Error('Recurso disponível no plano Premium');
+  return db.appointments
+    .filter((a) => a.business_id === businessId && new Date(a.starts_at) >= from && new Date(a.starts_at) < to)
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+    .map((a): ReportAppointment => ({ ...a, price_cents: db.services.find((s) => s.id === a.service_id)?.price_cents ?? null }));
+};
 
 let cache: DB | null = null;
 const listeners = new Set<(id: string | null) => void>();
@@ -90,6 +189,11 @@ async function load(): Promise<DB> {
   if (cache) return cache;
   const raw = await AsyncStorage.getItem(KEY);
   cache = raw ? (JSON.parse(raw) as DB) : seed();
+  // Dados demo antigos: acrescenta o histórico de exemplo dos relatórios Premium.
+  if (!cache.premiumHistory) {
+    addPremiumHistory(cache);
+    await AsyncStorage.setItem(KEY, JSON.stringify(cache));
+  }
   return cache;
 }
 async function save(): Promise<void> {
@@ -331,6 +435,10 @@ export const demoApi: Api = {
     await save();
     return s;
   },
+
+  // Premium
+  listPremiumAppointments,
+  ...premiumMethods(listPremiumAppointments),
 };
 
 /** Apaga os dados de demonstração e volta aos exemplos iniciais. */
