@@ -12,7 +12,7 @@ import type { Appointment, AppointmentStatus } from '../../lib/types';
 import { colors, radius, space } from '../../theme';
 
 export default function AgendaEmpresa() {
-  const { business, subscription, loading, reload } = useMyBusiness();
+  const { business, subscription, loading, reload, can } = useMyBusiness();
   const [day, setDay] = useState(startOfDay(new Date()));
   const [items, setItems] = useState<Appointment[]>([]);
   const [pending, setPending] = useState<Appointment[]>([]);
@@ -88,7 +88,7 @@ export default function AgendaEmpresa() {
       return (
         <>
           {started ? <Button title="Concluído" small onPress={() => setStatus(a, 'completed')} /> : null}
-          {started ? <Button title="Faltou" small variant="outline" onPress={() => setStatus(a, 'no_show')} /> : null}
+          {started && can('presenca') ? <Button title="Faltou" small variant="outline" onPress={() => setStatus(a, 'no_show')} /> : null}
           <Button title="Cancelar" small variant="danger" onPress={() => setStatus(a, 'cancelled', 'Cancelar este agendamento?')} />
           {contact}
         </>

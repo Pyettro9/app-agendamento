@@ -6,6 +6,10 @@ import type {
   BusinessInput,
   BusySlot,
   Category,
+  Client,
+  ClientInput,
+  Professional,
+  ProfessionalInput,
   Profile,
   Role,
   SearchParams,
@@ -59,10 +63,28 @@ export interface Api {
     serviceId: string;
     startsAt: Date;
     notes?: string;
+    /** Plano Profissional: profissional escolhido (null/omitido = qualquer um). */
+    professionalId?: string | null;
   }): Promise<Appointment>;
   listMyAppointments(): Promise<Appointment[]>;
   listBusinessAppointments(businessId: string, from: Date, to: Date): Promise<Appointment[]>;
   setAppointmentStatus(id: string, status: AppointmentStatus): Promise<void>;
+
+  // Profissional
+  /** Profissionais da empresa (painel do dono). */
+  listProfessionals(businessId: string, includeInactive?: boolean): Promise<Professional[]>;
+  /** Cria ou edita; o servidor valida o limite do plano. */
+  saveProfessional(businessId: string, input: ProfessionalInput): Promise<Professional>;
+  /** Profissionais que aceitam agendamento (público; limitado pelo plano). */
+  listBookingProfessionals(businessId: string): Promise<Professional[]>;
+  /** Horários ocupados com o profissional de cada um. */
+  getProfessionalBusySlots(businessId: string, from: Date, to: Date): Promise<BusySlot[]>;
+  /** Cadastro de clientes da empresa, com busca por nome ou telefone. */
+  listClients(businessId: string, search?: string): Promise<Client[]>;
+  getClient(id: string): Promise<Client | null>;
+  saveClient(businessId: string, input: ClientInput): Promise<Client>;
+  /** Histórico de atendimentos do cliente (mais recentes primeiro). */
+  listClientAppointments(clientId: string): Promise<Appointment[]>;
 
   // Assinatura
   getSubscription(businessId: string): Promise<Subscription | null>;

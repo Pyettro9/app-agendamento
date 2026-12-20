@@ -22,6 +22,13 @@ export default function PainelLayout() {
         }}
       >
         <Tabs.Screen name="index" options={{ title: 'Agenda', tabBarIcon: tabIcon('calendar-outline') }} />
+        {/* --- Plano Profissional --- */}
+        <Tabs.Screen name="hoje" options={{ title: 'Hoje', tabBarIcon: tabIcon('today-outline') }} />
+        <Tabs.Screen name="clientes" options={{ title: 'Clientes', tabBarIcon: tabIcon('people-outline') }} />
+        {/* Fora da barra de abas: abertas pelo painel do dia e pela lista de clientes */}
+        <Tabs.Screen name="profissionais" options={{ title: 'Profissionais', href: null }} />
+        <Tabs.Screen name="cliente/[id]" options={{ title: 'Cliente', href: null }} />
+        {/* --- fim Plano Profissional --- */}
         <Tabs.Screen name="servicos" options={{ title: 'Serviços', tabBarIcon: tabIcon('pricetags-outline') }} />
         <Tabs.Screen name="horarios" options={{ title: 'Horários', tabBarIcon: tabIcon('time-outline') }} />
         <Tabs.Screen name="perfil" options={{ title: 'Empresa', tabBarIcon: tabIcon('storefront-outline') }} />

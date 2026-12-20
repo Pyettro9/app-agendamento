@@ -35,6 +35,10 @@ export function computeSlots(opts: {
   stepMin: number;
   busy: BusySlot[];
   now?: Date;
+  /** Plano Profissional: considera só a agenda deste profissional. */
+  professionalId?: string | null;
+  /** Plano Profissional ("qualquer um"): horário livre se ao menos um destes estiver livre. */
+  professionalIds?: string[];
 }): Slot[] {
   const { day, hours, durationMin, stepMin, busy } = opts;
   const now = opts.now ?? new Date();
@@ -59,11 +63,36 @@ export function computeSlots(opts: {
 
     const s = start.getTime();
     const e = finish.getTime();
-    if (busyRanges.some(([bs, be]) => s < be && e > bs)) continue;
+    if (!isFreeForProfessionals(busy, busyRanges, s, e, opts.professionalId, opts.professionalIds)) continue;
 
     slots.push({ start, end: finish, label: fromMinutes(t) });
   }
   return slots;
+}
+
+/**
+ * Agenda por profissional. Sem profissional informado, qualquer ocupado bloqueia
+ * (comportamento original). Ocupados sem profissional bloqueiam todos.
+ */
+function isFreeForProfessionals(
+  busy: BusySlot[],
+  ranges: number[][],
+  s: number,
+  e: number,
+  professionalId?: string | null,
+  professionalIds?: string[],
+): boolean {
+  const freeFor = (pid?: string) =>
+    !ranges.some(([bs, be], i) => s < be && e > bs && (pid === undefined || !busy[i].professional_id || busy[i].professional_id === pid));
+  if (professionalId) return freeFor(professionalId);
+  if (professionalIds?.length) return professionalIds.some((pid) => freeFor(pid));
+  return freeFor();
+}
+
+/** "Qualquer um": o primeiro profissional livre no horário (ordem da lista). */
+export function firstFreeProfessional(busy: BusySlot[], start: Date, end: Date, professionalIds: string[]): string | null {
+  const ranges = busy.map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()]);
+  return professionalIds.find((pid) => isFreeForProfessionals(busy, ranges, start.getTime(), end.getTime(), pid)) ?? null;
 }
 
 /** Horário padrão para empresa nova: seg-sex 09-18 com almoço, sáb 09-13, dom fechado. */

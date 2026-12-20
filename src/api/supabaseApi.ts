@@ -5,6 +5,8 @@ import type {
   Business,
   BusinessHours,
   Category,
+  Client,
+  Professional,
   Profile,
   Service,
   Subscription,
@@ -13,6 +15,9 @@ import { categoryIdsMatchingText, descendantIds, type Api } from './types';
 
 const BUSINESS_COLS =
   'id, owner_id, name, description, category_id, phone, whatsapp, address, city, state, lat, lng, logo_url, requires_confirmation, slot_interval_min, is_published';
+
+const PROFESSIONAL_COLS = 'id, business_id, name, active, service_ids, sort';
+const CLIENT_COLS = 'id, business_id, profile_id, name, phone, notes, created_at';
 
 function fail(error: { message: string } | null): void {
   if (error) throw new Error(translateError(error.message));
@@ -213,7 +218,7 @@ export const supabaseApi: Api = {
     return data ?? [];
   },
 
-  async createAppointment({ businessId, serviceId, startsAt, notes }) {
+  async createAppointment({ businessId, serviceId, startsAt, notes, professionalId }) {
     const client_id = await uid();
     const { data, error } = await getSupabase()
       .from('appointments')
@@ -225,6 +230,8 @@ export const supabaseApi: Api = {
         // ends_at e status são definidos pelo servidor; enviamos um valor provisório válido
         ends_at: new Date(startsAt.getTime() + 60_000).toISOString(),
         notes: notes ?? '',
+        // null = "qualquer um": o servidor escolhe o primeiro profissional livre
+        ...(professionalId ? { professional_id: professionalId } : {}),
       })
       .select('*')
       .single();
@@ -259,6 +266,82 @@ export const supabaseApi: Api = {
   async setAppointmentStatus(id, status) {
     const { error } = await getSupabase().from('appointments').update({ status }).eq('id', id);
     fail(error);
+  },
+
+  // Profissional
+  async listProfessionals(businessId, includeInactive = false) {
+    let q = getSupabase().from('professionals').select(PROFESSIONAL_COLS).eq('business_id', businessId);
+    if (!includeInactive) q = q.eq('active', true);
+    const { data, error } = await q.order('sort').order('created_at');
+    fail(error);
+    return (data ?? []) as Professional[];
+  },
+
+  async saveProfessional(businessId, { id, ...rest }) {
+    const row = { ...rest, name: rest.name.trim().slice(0, 80) };
+    const sb = getSupabase().from('professionals');
+    if (id) {
+      const { data, error } = await sb.update(row).eq('id', id).select(PROFESSIONAL_COLS).single();
+      fail(error);
+      return data as Professional;
+    }
+    const all = await this.listProfessionals(businessId, true);
+    const sort = Math.max(-1, ...all.map((p) => p.sort)) + 1;
+    const { data, error } = await sb.insert({ ...row, business_id: businessId, sort }).select(PROFESSIONAL_COLS).single();
+    fail(error);
+    return data as Professional;
+  },
+
+  async listBookingProfessionals(businessId) {
+    const { data, error } = await getSupabase().rpc('list_booking_professionals', { p_business: businessId });
+    fail(error);
+    return (data ?? []) as Professional[];
+  },
+
+  async getProfessionalBusySlots(businessId, from, to) {
+    const { data, error } = await getSupabase().rpc('get_busy_slots_by_professional', {
+      p_business: businessId,
+      p_from: from.toISOString(),
+      p_to: to.toISOString(),
+    });
+    fail(error);
+    return data ?? [];
+  },
+
+  async listClients(businessId, search) {
+    let q = getSupabase().from('clients').select(CLIENT_COLS).eq('business_id', businessId).limit(500);
+    const text = (search ?? '').trim().replace(/[%,()*]/g, ' ');
+    if (text) {
+      const digits = text.replace(/\D/g, '');
+      const parts = [`name.ilike.%${text}%`];
+      if (digits) parts.push(`phone.ilike.%${digits}%`);
+      q = q.or(parts.join(','));
+    }
+    const { data, error } = await q.order('name');
+    fail(error);
+    return (data ?? []) as Client[];
+  },
+
+  async getClient(id) {
+    const { data, error } = await getSupabase().from('clients').select(CLIENT_COLS).eq('id', id).maybeSingle();
+    fail(error);
+    return (data as Client) ?? null;
+  },
+
+  async saveClient(businessId, { id, ...rest }) {
+    const row = { name: rest.name.trim(), phone: rest.phone?.trim() || null, notes: rest.notes.trim() };
+    const sb = getSupabase().from('clients');
+    const { data, error } = id
+      ? await sb.update(row).eq('id', id).select(CLIENT_COLS).single()
+      : await sb.insert({ ...row, business_id: businessId }).select(CLIENT_COLS).single();
+    fail(error);
+    return data as Client;
+  },
+
+  async listClientAppointments(clientId) {
+    const { data, error } = await getSupabase().rpc('client_history', { p_client: clientId });
+    fail(error);
+    return (data ?? []) as Appointment[];
   },
 
   async getSubscription(businessId) {
