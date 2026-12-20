@@ -33,6 +33,10 @@ export type Business = {
   requires_confirmation: boolean;
   slot_interval_min: number;
   is_published: boolean;
+  /** Essencial: link próprio (agendacerta.app/e/<slug>). */
+  slug?: string | null;
+  /** Essencial: cor da marca "#RRGGBB" usada na página de agendamento. */
+  brand_color?: string | null;
 };
 
 export type BusinessInput = Omit<Business, 'id' | 'owner_id'>;
@@ -97,3 +101,18 @@ export type SearchParams = {
   categoryId?: number;
   text?: string;
 };
+
+// Essencial: bloqueios de agenda
+export type TimeBlockKind = 'slot' | 'day' | 'holiday';
+
+export type TimeBlock = {
+  id: string;
+  business_id: string;
+  /** slot = um horário; day = folga (dia inteiro); holiday = feriado */
+  kind: TimeBlockKind;
+  starts_at: string; // ISO
+  ends_at: string; // ISO
+  reason: string;
+};
+
+export type TimeBlockInput = { kind: TimeBlockKind; starts_at: Date; ends_at: Date; reason?: string };

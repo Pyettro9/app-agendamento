@@ -8,11 +8,13 @@ import type {
   Profile,
   Service,
   Subscription,
+  TimeBlock,
 } from '../lib/types';
 import { categoryIdsMatchingText, descendantIds, type Api } from './types';
 
 const BUSINESS_COLS =
-  'id, owner_id, name, description, category_id, phone, whatsapp, address, city, state, lat, lng, logo_url, requires_confirmation, slot_interval_min, is_published';
+  // slug e brand_color: plano Essencial (migração 0005)
+  'id, owner_id, name, description, category_id, phone, whatsapp, address, city, state, lat, lng, logo_url, requires_confirmation, slot_interval_min, is_published, slug, brand_color';
 
 function fail(error: { message: string } | null): void {
   if (error) throw new Error(translateError(error.message));
@@ -24,6 +26,10 @@ function translateError(msg: string): string {
   if (msg.includes('Email not confirmed')) return 'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).';
   if (msg.includes('Password should be')) return 'A senha precisa ter pelo menos 6 caracteres.';
   if (msg.includes('appointments_no_overlap')) return 'Esse horário acabou de ser ocupado. Escolha outro.';
+  if (msg.includes('businesses_slug_key')) return 'Este link já está em uso por outra empresa. Escolha outro.';
+  if (msg.includes('businesses_slug_format')) return 'Link inválido: use de 3 a 40 letras minúsculas, números ou hífen.';
+  if (msg.includes('businesses_brand_color_format')) return 'Cor inválida. Use o formato #RRGGBB.';
+  if (msg.includes('row-level security') && msg.includes('time_blocks')) return 'Bloqueios não estão disponíveis no seu plano.';
   return msg;
 }
 
@@ -273,5 +279,85 @@ export const supabaseApi: Api = {
     });
     if (error) throw new Error('Não foi possível validar a assinatura. Tente novamente.');
     return data as Subscription;
+  },
+
+  // Essencial
+  async getBusinessBySlug(slug) {
+    const { data, error } = await getSupabase()
+      .from('businesses')
+      .select(BUSINESS_COLS)
+      .eq('slug', slug.trim().toLowerCase())
+      .eq('is_published', true)
+      .maybeSingle();
+    fail(error);
+    return (data as Business) ?? null;
+  },
+
+  async isSlugAvailable(slug) {
+    const { data, error } = await getSupabase().rpc('slug_is_available', { p_slug: slug });
+    fail(error);
+    return !!data;
+  },
+
+  async saveMyBranding({ slug, brand_color }) {
+    const owner_id = await uid();
+    const { data, error } = await getSupabase()
+      .from('businesses')
+      .update({ slug: slug.trim().toLowerCase(), brand_color: brand_color || null })
+      .eq('owner_id', owner_id)
+      .select(BUSINESS_COLS)
+      .single();
+    fail(error);
+    return data as Business;
+  },
+
+  async listTimeBlocks(businessId, from, to) {
+    const { data, error } = await getSupabase()
+      .from('time_blocks')
+      .select('id, business_id, kind, starts_at, ends_at, reason')
+      .eq('business_id', businessId)
+      .lt('starts_at', to.toISOString())
+      .gt('ends_at', from.toISOString())
+      .order('starts_at');
+    fail(error);
+    return (data ?? []) as TimeBlock[];
+  },
+
+  async addTimeBlocks(businessId, blocks) {
+    if (!blocks.length) return [];
+    const rows = blocks.map((b) => ({
+      business_id: businessId,
+      kind: b.kind,
+      starts_at: b.starts_at.toISOString(),
+      ends_at: b.ends_at.toISOString(),
+      reason: b.reason ?? '',
+    }));
+    const { data, error } = await getSupabase().from('time_blocks').insert(rows).select('id, business_id, kind, starts_at, ends_at, reason');
+    fail(error);
+    return (data ?? []) as TimeBlock[];
+  },
+
+  async deleteTimeBlock(id) {
+    const { error } = await getSupabase().from('time_blocks').delete().eq('id', id);
+    fail(error);
+  },
+
+  async getBlockedSlots(businessId, from, to) {
+    const { data, error } = await getSupabase().rpc('get_blocked_slots', {
+      p_business: businessId,
+      p_from: from.toISOString(),
+      p_to: to.toISOString(),
+    });
+    fail(error);
+    return data ?? [];
+  },
+
+  async countMonthAppointments(businessId, month = new Date()) {
+    const { data, error } = await getSupabase().rpc('business_month_usage', {
+      p_business: businessId,
+      p_month: month.toISOString(),
+    });
+    fail(error);
+    return Number(data ?? 0);
   },
 };

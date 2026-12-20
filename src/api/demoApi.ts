@@ -12,7 +12,10 @@ import type {
   Profile,
   Service,
   Subscription,
+  TimeBlock,
 } from '../lib/types';
+import { PLANS, TRIAL_PLAN } from '../lib/plans';
+import { isValidColor, isValidSlug, slugify } from '../lib/publicPage';
 import { categoryIdsMatchingText, descendantIds, type Api } from './types';
 
 const KEY = 'demo-db-v1';
@@ -26,6 +29,8 @@ type DB = {
   hours: Record<string, BusinessHours[]>;
   appointments: Appointment[];
   subscriptions: Subscription[];
+  /** Essencial (opcional: dados salvos antes desta versão não têm). */
+  timeBlocks?: TimeBlock[];
 };
 
 const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -73,6 +78,7 @@ function seed(): DB {
       id: bizId, owner_id: ownerId, name: s.name, description: s.desc, category_id: catId(s.slug),
       phone: '(11) 3000-0000', whatsapp: '11999990000', address: s.address, city: 'São Paulo', state: 'SP',
       lat: s.lat, lng: s.lng, logo_url: null, requires_confirmation: s.confirm, slot_interval_min: 30, is_published: true,
+      slug: slugify(s.name), brand_color: i === 0 ? '#9A6B12' : null,
     });
     db.hours[bizId] = defaultHours();
     s.services.forEach(([name, dur, price], j) =>
@@ -90,7 +96,50 @@ async function load(): Promise<DB> {
   if (cache) return cache;
   const raw = await AsyncStorage.getItem(KEY);
   cache = raw ? (JSON.parse(raw) as DB) : seed();
+  ensureEssencial(cache);
   return cache;
+}
+
+// --- Essencial -------------------------------------------------------------
+
+/** Dados salvos por versões antigas: cria a lista de bloqueios e os slugs. */
+function ensureEssencial(db: DB) {
+  db.timeBlocks ??= [];
+  for (const b of db.businesses) if (!b.slug) b.slug = uniqueSlug(db, b.name, b.id);
+}
+
+/** Igual ao trigger do banco: slug do nome, com -2, -3... se já existir. */
+function uniqueSlug(db: DB, name: string, selfId: string): string {
+  let base = slugify(name).slice(0, 34).replace(/-+$/, '');
+  if (base.length < 3) base = 'empresa';
+  let cand = base;
+  for (let n = 2; db.businesses.some((b) => b.slug === cand && b.id !== selfId); n++) cand = `${base}-${n}`;
+  return cand;
+}
+
+/** Plano em vigor no modo demonstração (teste grátis = premium). */
+function demoPlan(db: DB, bizId: string) {
+  const s = db.subscriptions.find((x) => x.business_id === bizId);
+  if (!s || !isActive(db, bizId)) return null;
+  return s.status === 'trial' ? TRIAL_PLAN : (s.plan ?? 'profissional');
+}
+
+function monthRange(d: Date): [Date, Date] {
+  return [new Date(d.getFullYear(), d.getMonth(), 1), new Date(d.getFullYear(), d.getMonth() + 1, 1)];
+}
+
+function countMonth(db: DB, bizId: string, month: Date): number {
+  const [from, to] = monthRange(month);
+  return db.appointments.filter(
+    (a) => a.business_id === bizId && a.status !== 'cancelled' && new Date(a.starts_at) >= from && new Date(a.starts_at) < to,
+  ).length;
+}
+
+async function myBusinessOrFail(): Promise<Business> {
+  const u = await me();
+  const b = (await load()).businesses.find((x) => x.owner_id === u.id);
+  if (!b) throw new Error('Cadastre sua empresa primeiro.');
+  return b;
 }
 async function save(): Promise<void> {
   if (cache) await AsyncStorage.setItem(KEY, JSON.stringify(cache));
@@ -169,6 +218,7 @@ export const demoApi: Api = {
     db.businesses = db.businesses.filter((b) => !bizIds.has(b.id));
     db.services = db.services.filter((s) => !bizIds.has(s.business_id));
     db.subscriptions = db.subscriptions.filter((s) => !bizIds.has(s.business_id));
+    db.timeBlocks = (db.timeBlocks ?? []).filter((t) => !bizIds.has(t.business_id));
     db.appointments = db.appointments.filter((a) => a.client_id !== u.id && !bizIds.has(a.business_id));
     db.users = db.users.filter((x) => x.id !== u.id);
     db.sessionUserId = null;
@@ -217,6 +267,7 @@ export const demoApi: Api = {
     if (b) Object.assign(b, input);
     else {
       b = { ...input, id: rid(), owner_id: u.id };
+      b.slug = uniqueSlug(db, b.name, b.id);
       db.businesses.push(b);
       db.subscriptions.push({ business_id: b.id, status: 'trial', provider: null, product_id: null, current_period_end: inDays(30), plan: 'premium', billing_period: 'monthly' });
     }
@@ -279,6 +330,15 @@ export const demoApi: Api = {
       (a) => a.business_id === businessId && ['pending', 'confirmed'].includes(a.status) && new Date(a.starts_at) < endsAt && new Date(a.ends_at) > startsAt,
     );
     if (clash) throw new Error('Esse horário acabou de ser ocupado. Escolha outro.');
+    // Essencial: bloqueios e limite de agendamentos do mês (igual ao trigger do banco)
+    if ((db.timeBlocks ??= []).some((t) => t.business_id === businessId && new Date(t.starts_at) < endsAt && new Date(t.ends_at) > startsAt)) {
+      throw new Error('Este horário não está disponível (bloqueado pela empresa). Escolha outro.');
+    }
+    const plan = demoPlan(db, businessId);
+    const limit = plan ? PLANS[plan].maxAppointmentsPerMonth : null;
+    if (limit != null && countMonth(db, businessId, startsAt) >= limit) {
+      throw new Error(`Esta empresa atingiu o limite de ${limit} agendamentos pelo app neste mês. Fale com ela pelo WhatsApp para marcar.`);
+    }
     const appt: Appointment = {
       id: rid(), business_id: businessId, service_id: serviceId, client_id: u.id, service_name: svc.name,
       client_name: u.full_name || 'Cliente', client_phone: u.phone, starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(),
@@ -330,6 +390,65 @@ export const demoApi: Api = {
     void purchaseToken;
     await save();
     return s;
+  },
+
+  // Essencial
+  async getBusinessBySlug(slug) {
+    const db = await load();
+    const s = slug.trim().toLowerCase();
+    return db.businesses.find((b) => b.slug === s && b.is_published && isActive(db, b.id)) ?? null;
+  },
+  async isSlugAvailable(slug) {
+    const db = await load();
+    const s = slug.trim().toLowerCase();
+    return !db.businesses.some((b) => b.slug === s && b.owner_id !== db.sessionUserId);
+  },
+  async saveMyBranding({ slug, brand_color }) {
+    const b = await myBusinessOrFail();
+    const db = await load();
+    const s = slug.trim().toLowerCase();
+    if (!isValidSlug(s)) throw new Error('Link inválido: use de 3 a 40 letras minúsculas, números ou hífen.');
+    if (brand_color && !isValidColor(brand_color)) throw new Error('Cor inválida. Use o formato #RRGGBB.');
+    if (db.businesses.some((x) => x.slug === s && x.id !== b.id)) throw new Error('Este link já está em uso por outra empresa. Escolha outro.');
+    b.slug = s;
+    b.brand_color = brand_color || null;
+    await save();
+    return b;
+  },
+  async listTimeBlocks(businessId, from, to) {
+    const db = await load();
+    return (db.timeBlocks ??= [])
+      .filter((t) => t.business_id === businessId && new Date(t.starts_at) < to && new Date(t.ends_at) > from)
+      .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  },
+  async addTimeBlocks(businessId, blocks) {
+    const b = await myBusinessOrFail();
+    if (b.id !== businessId) throw new Error('Sem permissão');
+    const db = await load();
+    const plan = demoPlan(db, businessId);
+    if (!plan || !PLANS[plan].features.includes('bloqueios')) throw new Error('Bloqueios não estão disponíveis no seu plano.');
+    const created: TimeBlock[] = blocks.map((x) => {
+      if (x.ends_at <= x.starts_at) throw new Error('O fim do bloqueio precisa ser depois do início.');
+      return { id: rid(), business_id: businessId, kind: x.kind, starts_at: x.starts_at.toISOString(), ends_at: x.ends_at.toISOString(), reason: x.reason ?? '' };
+    });
+    (db.timeBlocks ??= []).push(...created);
+    await save();
+    return created;
+  },
+  async deleteTimeBlock(id) {
+    const b = await myBusinessOrFail();
+    const db = await load();
+    db.timeBlocks = (db.timeBlocks ?? []).filter((t) => !(t.id === id && t.business_id === b.id));
+    await save();
+  },
+  async getBlockedSlots(businessId, from, to) {
+    const db = await load();
+    return (db.timeBlocks ??= [])
+      .filter((t) => t.business_id === businessId && new Date(t.starts_at) < to && new Date(t.ends_at) > from)
+      .map(({ starts_at, ends_at }) => ({ starts_at, ends_at }));
+  },
+  async countMonthAppointments(businessId, month = new Date()) {
+    return countMonth(await load(), businessId, month);
   },
 };
 

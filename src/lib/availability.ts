@@ -26,6 +26,7 @@ export type Slot = { start: Date; end: Date; label: string };
  * - respeita expediente e intervalo (almoço);
  * - um serviço de N minutos precisa caber inteiro antes de fechar / do intervalo;
  * - remove horários que batem com agendamentos existentes;
+ * - remove horários que batem com bloqueios da empresa (`blocks`, opcional);
  * - remove horários que já passaram (com `now`).
  */
 export function computeSlots(opts: {
@@ -35,6 +36,8 @@ export function computeSlots(opts: {
   stepMin: number;
   busy: BusySlot[];
   now?: Date;
+  /** Essencial: bloqueios (horário, folga, feriado). */
+  blocks?: BusySlot[];
 }): Slot[] {
   const { day, hours, durationMin, stepMin, busy } = opts;
   const now = opts.now ?? new Date();
@@ -46,7 +49,7 @@ export function computeSlots(opts: {
   const bEnd = hours.break_end ? toMinutes(hours.break_end) : null;
   const step = Math.max(5, stepMin);
 
-  const busyRanges = busy.map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()]);
+  const busyRanges = [...busy, ...(opts.blocks ?? [])].map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()]);
   const slots: Slot[] = [];
 
   for (let t = open; t + durationMin <= close; t += step) {
@@ -64,6 +67,14 @@ export function computeSlots(opts: {
     slots.push({ start, end: finish, label: fromMinutes(t) });
   }
   return slots;
+}
+
+/** Essencial: o dia inteiro está bloqueado (folga ou feriado)? */
+export function isDayBlocked(day: Date, blocks: BusySlot[] | undefined): boolean {
+  if (!blocks?.length) return false;
+  const start = atMinutes(day, 0).getTime();
+  const end = atMinutes(day, 24 * 60).getTime();
+  return blocks.some((b) => new Date(b.starts_at).getTime() <= start && new Date(b.ends_at).getTime() >= end);
 }
 
 /** Horário padrão para empresa nova: seg-sex 09-18 com almoço, sáb 09-13, dom fechado. */
