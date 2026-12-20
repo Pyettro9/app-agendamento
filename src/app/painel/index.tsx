@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api } from '../../api';
 import { AppointmentCard } from '../../components/AppointmentCard';
+import { MonthUsageCard } from '../../components/MonthUsageCard';
 import { Button, Card, Empty, ErrorText, Loading, Muted, Screen, SectionTitle } from '../../components/ui';
 import { subscriptionInfo, useMyBusiness } from '../../context/BusinessContext';
 import { WEEKDAYS_SHORT } from '../../lib/availability';
@@ -127,6 +128,7 @@ export default function AgendaEmpresa() {
         </Card>
       ))}
       <View style={{ height: space(2) }} />
+      <MonthUsageCard />
       <ErrorText>{error}</ErrorText>
 
       {pending.length ? (
