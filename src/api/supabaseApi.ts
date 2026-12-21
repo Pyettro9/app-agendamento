@@ -12,6 +12,8 @@ import type {
   Subscription,
   TimeBlock,
 } from '../lib/types';
+import type { ReportAppointment } from '../lib/reports';
+import { premiumMethods } from './premium';
 import { categoryIdsMatchingText, descendantIds, type Api } from './types';
 
 const BUSINESS_COLS =
@@ -47,6 +49,18 @@ async function uid(): Promise<string> {
   if (!id) throw new Error('Faça login para continuar.');
   return id;
 }
+
+// Premium: o servidor confere o dono e o plano (supabase/migrations/0007_premium.sql).
+const listPremiumAppointments: Api['listPremiumAppointments'] = async (businessId, from, to, feature) => {
+  const { data, error } = await getSupabase().rpc('premium_appointments', {
+    p_business: businessId,
+    p_from: from.toISOString(),
+    p_to: to.toISOString(),
+    p_feature: feature,
+  });
+  fail(error);
+  return (data ?? []) as ReportAppointment[];
+};
 
 export const supabaseApi: Api = {
   mode: 'supabase',
@@ -443,4 +457,7 @@ export const supabaseApi: Api = {
     fail(error);
     return Number(data ?? 0);
   },
+  // Premium
+  listPremiumAppointments,
+  ...premiumMethods(listPremiumAppointments),
 };

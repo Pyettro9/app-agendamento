@@ -40,7 +40,8 @@
         }
       ],
       "expo-iap",
-      "expo-font"
+      "expo-font",
+      "expo-sharing"
     ],
     "scheme": "agendacerta",
     "experiments": {

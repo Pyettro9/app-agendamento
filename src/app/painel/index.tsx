@@ -4,6 +4,8 @@ import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View 
 import { api } from '../../api';
 import { AppointmentCard } from '../../components/AppointmentCard';
 import { MonthUsageCard } from '../../components/MonthUsageCard';
+import { ReminderButton } from '../../components/premium/ReminderButton';
+import { setReminderSent } from '../../lib/premium';
 import { Button, Card, Empty, ErrorText, Loading, Muted, Screen, SectionTitle } from '../../components/ui';
 import { subscriptionInfo, useMyBusiness } from '../../context/BusinessContext';
 import { WEEKDAYS_SHORT } from '../../lib/availability';
@@ -74,7 +76,11 @@ export default function AgendaEmpresa() {
 
   const actions = (a: Appointment) => {
     const contact = a.client_phone ? (
-      <Button title="WhatsApp" small variant="ghost" onPress={() => Linking.openURL(whatsappLink(a.client_phone!, `Olá ${a.client_name}, aqui é da ${business.name}.`))} />
+      <>
+        {/* Premium: só aparece em agendamentos futuros e se o plano libera. */}
+        <ReminderButton a={a} onSent={(x) => setReminderSent(x.id, true)} />
+        <Button title="WhatsApp" small variant="ghost" onPress={() => Linking.openURL(whatsappLink(a.client_phone!, `Olá ${a.client_name}, aqui é da ${business.name}.`))} />
+      </>
     ) : null;
     if (a.status === 'pending')
       return (

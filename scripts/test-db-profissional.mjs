@@ -102,6 +102,8 @@ await grants();
 console.log('✓ 0006_profissional.sql rodou sem erro');
 await run('0006_profissional.sql');
 console.log('✓ 0006 pode rodar de novo (idempotente)');
+await run('0007_premium.sql');
+await grants();
 
 const pros = await q(`select * from professionals where business_id=$1`, [biz]);
 ok(pros.length === 1 && pros[0].name === 'Clínica Teste', 'empresa existente ganha 1 profissional padrão');

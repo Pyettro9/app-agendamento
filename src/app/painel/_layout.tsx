@@ -1,4 +1,5 @@
 import { Redirect } from 'expo-router';
+import { premiumScreen } from '../../components/premium/PremiumNav';
 import { tabIcon } from '../../components/tabIcon';
 import { Tabs } from 'expo-router/js-tabs';
 import { BusinessProvider } from '../../context/BusinessContext';
@@ -36,6 +37,13 @@ export default function PainelLayout() {
         {/* Essencial: telas abertas pelos atalhos da Agenda (fora da barra de abas) */}
         <Tabs.Screen name="link" options={{ title: 'Meu link', href: null }} />
         <Tabs.Screen name="bloqueios" options={{ title: 'Bloqueios e feriados', href: null }} />
+        {/* Premium: uma aba com o menu; as telas internas ficam fora da barra. */}
+        <Tabs.Screen name="premium" options={{ title: 'Premium', tabBarIcon: tabIcon('diamond-outline') }} />
+        <Tabs.Screen name="lembretes" options={premiumScreen('Lembretes')} />
+        <Tabs.Screen name="relatorios" options={premiumScreen('Relatórios')} />
+        <Tabs.Screen name="sumidos" options={premiumScreen('Clientes sumidos')} />
+        <Tabs.Screen name="exportar" options={premiumScreen('Exportar planilha')} />
+        <Tabs.Screen name="qrcode" options={premiumScreen('QR code')} />
       </Tabs>
     </BusinessProvider>
   );

@@ -29,8 +29,11 @@ await run('0003_plans.sql');
 const [{ id: oldOwner }] = (await db.query(`insert into auth.users (email, raw_user_meta_data) values ('o@x.com', '{"full_name":"Old","role":"business"}') returning id`)).rows;
 await db.query(`insert into businesses (owner_id, name, city, is_published) values ($1, 'Clínica São João', 'SP', true)`, [oldOwner]);
 
-if (existsSync(`${root}/supabase/migrations/0004_profissional.sql`)) await run('0004_profissional.sql');
+
 await run('0005_essencial.sql');
+// Roda as migrações seguintes para testar o Essencial com tudo junto.
+await run('0006_profissional.sql');
+await run('0007_premium.sql');
 await db.exec(`
 grant usage on schema public, auth, storage to anon, authenticated, service_role;
 grant all on all tables in schema public to anon, authenticated, service_role;
