@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api } from '../../api';
 import { Button, Card, Chip, Empty, ErrorText, Field, Loading, Muted, Screen, SectionTitle } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
-import { computeSlots, WEEKDAYS_SHORT, type Slot } from '../../lib/availability';
+import { computeSlots, isDayBlocked, WEEKDAYS_SHORT, type Slot } from '../../lib/availability';
 import { addDays, formatDate, formatDuration, formatPrice, formatTime, sameDay, startOfDay } from '../../lib/format';
 import type { Business, BusinessHours, BusySlot, Service } from '../../lib/types';
 import { colors, radius, space } from '../../theme';
@@ -21,6 +21,7 @@ export default function AgendarScreen() {
   const [serviceId, setServiceId] = useState<string | undefined>(service);
   const [day, setDay] = useState<Date>(startOfDay(new Date()));
   const [busy, setBusy] = useState<BusySlot[]>([]);
+  const [blocks, setBlocks] = useState<BusySlot[]>([]); // Essencial: folgas, feriados e horários bloqueados
   const [slot, setSlot] = useState<Slot | null>(null);
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(true);
@@ -49,6 +50,8 @@ export default function AgendarScreen() {
         }
       })
       .finally(() => setLoading(false));
+    const today = startOfDay(new Date());
+    api.getBlockedSlots(id, today, addDays(today, DAYS_AHEAD + 1)).then(setBlocks).catch(() => setBlocks([]));
   }, [id, service]);
 
   const loadBusy = (d: Date) => {
@@ -72,9 +75,9 @@ export default function AgendarScreen() {
   const slots = useMemo(
     () =>
       svc && biz
-        ? computeSlots({ day, hours: hours.find((h) => h.weekday === day.getDay()), durationMin: svc.duration_min, stepMin: biz.slot_interval_min, busy })
+        ? computeSlots({ day, hours: hours.find((h) => h.weekday === day.getDay()), durationMin: svc.duration_min, stepMin: biz.slot_interval_min, busy, blocks })
         : [],
-    [svc, biz, day, hours, busy],
+    [svc, biz, day, hours, busy, blocks],
   );
 
   if (loading) return <Loading />;
@@ -147,7 +150,7 @@ export default function AgendarScreen() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space(2), paddingBottom: space(1), alignItems: 'flex-start' }}>
             {days.map((d) => {
               const h = hours.find((x) => x.weekday === d.getDay());
-              const closed = !h || h.closed;
+              const closed = !h || h.closed || isDayBlocked(d, blocks);
               const active = sameDay(d, day);
               return (
                 <Pressable

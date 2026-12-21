@@ -37,6 +37,7 @@ function RootStack() {
       <Stack.Screen name="categoria/[id]" options={{ title: 'Categoria' }} />
       <Stack.Screen name="busca" options={{ title: 'Buscar' }} />
       <Stack.Screen name="privacidade" options={{ title: 'Privacidade' }} />
+      <Stack.Screen name="e/[slug]" options={{ headerShown: false, title: 'Agendar' }} />
     </Stack>
   );
 }

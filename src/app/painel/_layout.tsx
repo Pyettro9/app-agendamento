@@ -26,6 +26,9 @@ export default function PainelLayout() {
         <Tabs.Screen name="horarios" options={{ title: 'Horários', tabBarIcon: tabIcon('time-outline') }} />
         <Tabs.Screen name="perfil" options={{ title: 'Empresa', tabBarIcon: tabIcon('storefront-outline') }} />
         <Tabs.Screen name="assinatura" options={{ title: 'Plano', tabBarIcon: tabIcon('card-outline') }} />
+        {/* Essencial: telas abertas pelos atalhos da Agenda (fora da barra de abas) */}
+        <Tabs.Screen name="link" options={{ title: 'Meu link', href: null }} />
+        <Tabs.Screen name="bloqueios" options={{ title: 'Bloqueios e feriados', href: null }} />
       </Tabs>
     </BusinessProvider>
   );

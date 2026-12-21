@@ -12,6 +12,8 @@ import type {
   Service,
   ServiceInput,
   Subscription,
+  TimeBlock,
+  TimeBlockInput,
 } from '../lib/types';
 import type { PlanId } from '../lib/plans';
 
@@ -74,6 +76,21 @@ export interface Api {
    * para testar Essencial/Profissional/Premium no navegador.
    */
   demoSetPlan?(plan: PlanId, period: 'monthly' | 'yearly'): Promise<Subscription>;
+
+  // Essencial
+  /** Empresa pela página pública /e/<slug> (sem login). */
+  getBusinessBySlug(slug: string): Promise<Business | null>;
+  /** O link está livre? (o da própria empresa conta como livre) */
+  isSlugAvailable(slug: string): Promise<boolean>;
+  saveMyBranding(input: { slug: string; brand_color: string | null }): Promise<Business>;
+  /** Bloqueios da empresa (só o dono), com o motivo. */
+  listTimeBlocks(businessId: string, from: Date, to: Date): Promise<TimeBlock[]>;
+  addTimeBlocks(businessId: string, blocks: TimeBlockInput[]): Promise<TimeBlock[]>;
+  deleteTimeBlock(id: string): Promise<void>;
+  /** Períodos bloqueados para o público (sem o motivo). */
+  getBlockedSlots(businessId: string, from: Date, to: Date): Promise<BusySlot[]>;
+  /** Agendamentos do mês (não cancelados) para o "X de 100 este mês". */
+  countMonthAppointments(businessId: string, month?: Date): Promise<number>;
 }
 
 /** Ids de uma categoria e de todas as subcategorias abaixo dela. */
