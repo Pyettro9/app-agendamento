@@ -50,7 +50,8 @@
     "lint": "expo lint",
     "test:db:essencial": "node scripts/test-db-essencial.mjs",
     "test:db:profissional": "node scripts/test-db-profissional.mjs",
-    "test": "npm run test:db && npm run test:db:essencial && npm run test:db:profissional && npm run test:slots && npm run test:reports"
+    "test:db:seguranca": "node scripts/test-db-seguranca.mjs",
+    "test": "npm run test:db && npm run test:db:essencial && npm run test:db:profissional && npm run test:db:seguranca && npm run test:slots && npm run test:reports"
   },
   "private": true
 }

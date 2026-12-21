@@ -10,8 +10,10 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
 
   try {
-    // Quem está chamando?
+    // Quem está chamando? getUser() confere o token no Supabase Auth; a empresa
+    // é buscada pelo dono (owner_id = usuário logado), nunca por um id vindo do app.
     const authHeader = req.headers.get('Authorization') ?? '';
+    if (!authHeader.startsWith('Bearer ')) return json({ error: 'Não autenticado' }, 401);
     const userClient = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
       global: { headers: { Authorization: authHeader } },
       auth: { persistSession: false },
@@ -20,8 +22,9 @@ Deno.serve(async (req) => {
     const user = userData.user;
     if (!user) return json({ error: 'Não autenticado' }, 401);
 
+    // O plano e a validade NUNCA vêm do app: só o token, que é conferido no Google.
     const { productId, purchaseToken } = await req.json();
-    if (typeof purchaseToken !== 'string' || !purchaseToken || !isKnownProduct(productId)) {
+    if (typeof purchaseToken !== 'string' || !purchaseToken || purchaseToken.length > 4096 || !isKnownProduct(productId)) {
       return json({ error: 'Dados inválidos' }, 400);
     }
 
