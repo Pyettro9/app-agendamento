@@ -124,6 +124,14 @@ assert.ok(comebackMessage({ name: 'Ana Paula', lastService: 'Corte' }, 'Salão',
 assert.equal(csvCell('a;b'), '"a;b"');
 assert.equal(csvCell('diz "oi"'), '"diz ""oi"""');
 assert.equal(csvCell(null), '');
+// Injeção de fórmula no Excel
+assert.equal(csvCell('=HYPERLINK("http://x","clique")'), `"'=HYPERLINK(""http://x"",""clique"")"`);
+assert.equal(csvCell('+5511999'), "'+5511999");
+assert.equal(csvCell('-2+3'), "'-2+3");
+assert.equal(csvCell('@SUM(A1)'), "'@SUM(A1)");
+assert.equal(csvCell('\t=1'), "'\t=1");
+assert.equal(csvCell(-5), '-5');
+assert.equal(csvCell('Maria'), 'Maria');
 const csv = appointmentsCsv([ap({ starts_at: at(2030, 11, 2, 9, 5), client_name: 'José; o "Zé"', notes: 'linha1\nlinha2', price_cents: 4590 })]);
 assert.ok(csv.startsWith('\uFEFFData;Início;Fim;Cliente;Telefone;Serviço;Situação;Valor (R$);Observações\r\n'));
 assert.ok(csv.includes('02/12/2030;09:05;09:35;"José; o ""Zé""";11988887777;Corte;Concluído;45,90;"linha1\nlinha2"\r\n'), csv);

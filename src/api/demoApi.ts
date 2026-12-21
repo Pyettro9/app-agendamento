@@ -399,7 +399,7 @@ export const demoApi: Api = {
     const db = await load();
     const e = email.trim().toLowerCase();
     if (!e.includes('@')) throw new Error('E-mail inválido.');
-    if (password.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+    if (password.length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
     if (db.users.some((u) => u.email === e)) throw new Error('Este e-mail já está cadastrado.');
     const u: User = { id: rid(), email: e, password, full_name: fullName.trim(), phone: phone.trim() || null, role };
     db.users.push(u);

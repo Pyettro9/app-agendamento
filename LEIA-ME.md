@@ -17,6 +17,8 @@ Funciona em:
 
 O nome e as cores do app ficam em `src/theme.ts` (`APP_NAME`). O nome também aparece em `app.json`.
 
+**Segurança:** leia `docs/auditoria-seguranca.md`. Resumo: no `.env` e na Vercel só entram a URL e a chave **anon** do Supabase. A chave **service_role** e o JSON do Google ficam **só** no Supabase (`supabase secrets set`), nunca no app nem no GitHub.
+
 ---
 
 ## 1. Ver o app funcionando agora (modo demonstração)
@@ -39,6 +41,8 @@ O navegador abre em http://localhost:8081. Contas de teste (senha `123456`):
 
 Para apagar tudo e voltar aos exemplos, use Conta › "Restaurar dados de exemplo".
 
+No modo demonstração aparece uma faixa amarela **MODO DEMONSTRAÇÃO** no topo. As contas criadas nele (com a senha) ficam salvas em texto só naquele aparelho/navegador, então nunca use uma senha de verdade ali. Ele liga sozinho no `npm run web`/`npx expo start`; num site ou app **publicado** só liga com a variável `EXPO_PUBLIC_DEMO=1` (o `vercel.json` já traz essa variável, veja o passo 3).
+
 Para ver no celular Android durante o desenvolvimento, use `npx expo start` e o app **Expo Go**. A parte de assinatura só funciona num build de verdade (passo 4).
 
 ---
@@ -49,10 +53,13 @@ Para ver no celular Android durante o desenvolvimento, use `npx expo start` e o 
 2. Abra **SQL Editor** e rode, nesta ordem, o conteúdo de:
    - `supabase/migrations/0001_schema.sql` (tabelas e regras de segurança)
    - `supabase/migrations/0002_categories.sql` (categorias)
-3. Abra **Project Settings › API** e copie a *Project URL* e a chave *anon public*.
+   - `supabase/migrations/0003_plans.sql`, `0005_essencial.sql`, `0006_profissional.sql` e `0007_premium.sql` (planos)
+   - `supabase/migrations/0008_seguranca.sql` (reforço de segurança: **obrigatório**, rode sempre por último)
+3. Abra **Project Settings › API** e copie a *Project URL* e a chave *anon public*. **Não** copie a *service_role* / *secret*: ela dá acesso total ao banco e nunca vai no app.
 4. Copie o arquivo `.env.example` para `.env` e cole os dois valores.
-5. Em **Authentication › URL Configuration**, coloque o endereço do seu site (passo 3) em *Site URL*.
-6. Rode `npm run web` de novo. Agora o app usa o banco real; o modo demonstração desliga sozinho.
+5. No painel do Supabase, em **Authentication**: deixe ligada a confirmação de e-mail (*Confirm email*), ative a proteção contra senhas vazadas (*Leaked password protection*) e coloque o tamanho mínimo de senha em 8 (o app já pede 8).
+6. Em **Authentication › URL Configuration**, coloque o endereço do seu site (passo 3) em *Site URL*.
+7. Rode `npm run web` de novo. Agora o app usa o banco real; o modo demonstração desliga sozinho.
 
 ### Funções do servidor (assinatura e exclusão de conta)
 
@@ -85,8 +92,10 @@ Os segredos dessas funções estão no passo 4.
 ## 3. Site para iPhone e computador (Vercel, grátis)
 
 1. Crie uma conta em https://vercel.com e importe a pasta do projeto (o jeito mais fácil é subir antes para o GitHub).
-2. Em *Environment Variables*, coloque as mesmas variáveis do `.env`.
-3. O arquivo `vercel.json` já configura o build. Ao publicar, você ganha um endereço como `agenda-certa.vercel.app`, e pode usar um domínio próprio depois.
+2. Em *Environment Variables*, coloque as mesmas variáveis do `.env` (só as `EXPO_PUBLIC_...`; nunca a service_role).
+3. O arquivo `vercel.json` já configura o build e os cabeçalhos de segurança do site. Ao publicar, você ganha um endereço como `agenda-certa.vercel.app`, e pode usar um domínio próprio depois.
+
+**Modo demonstração no site:** o `vercel.json` traz `EXPO_PUBLIC_DEMO=1` no comando de build (`"buildCommand": "EXPO_PUBLIC_DEMO=1 npx expo export --platform web"`), então o site sobe em demonstração mesmo sem Supabase, com a faixa amarela no topo. Quando as chaves do Supabase estiverem nas *Environment Variables*, o site passa a usar o banco real sozinho. Depois que o banco real estiver no ar, **apague `EXPO_PUBLIC_DEMO=1 `** do `buildCommand`: assim, se um dia as chaves sumirem, o site mostra "Site em configuração" em vez de cair no modo demonstração.
 4. No iPhone, o cliente abre o site no Safari e toca em **Compartilhar › Adicionar à Tela de Início**. O ícone fica igual ao de um app.
 
 Para gerar o site manualmente: `npm run build:web`. O resultado fica na pasta `dist/`.
@@ -140,8 +149,15 @@ Para gerar o site manualmente: `npm run build:web`. O resultado fica na pasta `d
 
 7. Configure as renovações automáticas (RTDN):
    1. No Google Cloud, crie um tópico Pub/Sub e dê permissão de publicação a `google-play-developer-notifications@system.gserviceaccount.com`.
-   2. Crie uma assinatura do tipo **push** para `https://SEU-PROJETO.supabase.co/functions/v1/play-notifications?secret=SUA_SENHA`.
-   3. Na Play Console, em **Monetizar › Configuração**, informe o tópico.
+   2. Crie uma assinatura do tipo **push** para `https://SEU-PROJETO.supabase.co/functions/v1/play-notifications?secret=SUA_SENHA` (a mesma senha do `PLAY_WEBHOOK_SECRET`; use uma senha longa e aleatória).
+   3. Recomendado: na mesma assinatura push, ative **Autenticação**, escolha uma conta de serviço e use como público (*audience*) `https://SEU-PROJETO.supabase.co/functions/v1/play-notifications`. Depois rode:
+
+      ```powershell
+      npx supabase secrets set PUBSUB_SERVICE_ACCOUNT=email-da-conta@SEU-PROJETO-GCP.iam.gserviceaccount.com PUBSUB_AUDIENCE=https://SEU-PROJETO.supabase.co/functions/v1/play-notifications
+      ```
+
+      Assim a função só aceita mensagens assinadas pelo Google. (Mesmo sem isso, ninguém ganha assinatura grátis forjando uma mensagem: a função sempre reconsulta o Google Play.)
+   4. Na Play Console, em **Monetizar › Configuração**, informe o tópico.
 8. Preencha a ficha da loja:
    - ícone, capturas de tela e descrição;
    - link da **Política de Privacidade**: `https://SEU-SITE/privacidade`. Revise o texto e troque o e-mail em `src/app/privacidade.tsx`;

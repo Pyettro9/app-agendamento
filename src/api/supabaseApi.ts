@@ -31,7 +31,8 @@ function translateError(msg: string): string {
   if (msg.includes('Invalid login credentials')) return 'E-mail ou senha incorretos.';
   if (msg.includes('User already registered')) return 'Este e-mail já está cadastrado.';
   if (msg.includes('Email not confirmed')) return 'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).';
-  if (msg.includes('Password should be')) return 'A senha precisa ter pelo menos 6 caracteres.';
+  if (msg.includes('Password should be')) return 'A senha precisa ter pelo menos 8 caracteres, com letras e números.';
+  if (/weak|pwned|leaked/i.test(msg)) return 'Esta senha é fraca ou já apareceu em vazamentos de dados. Escolha outra.';
   if (msg.includes('appointments_no_overlap')) return 'Esse horário acabou de ser ocupado. Escolha outro.';
   if (msg.includes('businesses_slug_key')) return 'Este link já está em uso por outra empresa. Escolha outro.';
   if (msg.includes('businesses_slug_format')) return 'Link inválido: use de 3 a 40 letras minúsculas, números ou hífen.';

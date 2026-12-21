@@ -44,3 +44,13 @@ yarn-error.*
 .env
 /android
 google-service-account*.json
+
+# segredos (auditoria de segurança): qualquer .env, menos o exemplo
+.env.*
+!.env.example
+supabase/.env
+supabase/.temp/
+supabase/functions/.env
+credentials.json
+*.keystore
+*service-account*.json

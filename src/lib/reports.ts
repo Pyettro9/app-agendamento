@@ -231,9 +231,16 @@ export function comebackMessage(c: Pick<ClientSummary, 'name' | 'lastService'>, 
 /** BOM + separador ";" + CRLF: o Excel brasileiro reconhece acentos e colunas. */
 export const CSV_BOM = '\uFEFF';
 
+/**
+ * Texto que começa com = + - @ (ou tab/enter) o Excel trata como fórmula: um
+ * cliente que se cadastre com o nome "=HYPERLINK(...)" viraria um link perigoso
+ * na planilha do dono. Por isso esses textos ganham um apóstrofo na frente.
+ * Números (typeof number) não passam por isso.
+ */
 export function csvCell(v: string | number | null | undefined): string {
   if (v == null) return '';
-  const s = String(v);
+  let s = String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[";\r\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

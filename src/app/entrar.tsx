@@ -4,10 +4,11 @@ import { api } from '../api';
 import { Button, ErrorText, Field, Muted, Screen, Subtitle, Title } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { notify } from '../lib/dialog';
+import { safeNext } from '../lib/safeRedirect';
 import { space } from '../theme';
 
 export default function Entrar() {
-  const { next } = useLocalSearchParams<{ next?: string }>();
+  const next = safeNext(useLocalSearchParams<{ next?: string }>().next);
   const { refreshProfile } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
