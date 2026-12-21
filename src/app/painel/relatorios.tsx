@@ -84,7 +84,7 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
   return (
     <Card style={{ flexBasis: '47%', flexGrow: 1, marginBottom: 0 }}>
       <Muted>{label}</Muted>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: tone ?? colors.text, marginTop: 2 }}>{value}</Text>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={{ fontSize: 24, fontWeight: '800', color: tone ?? colors.text, marginTop: 2 }}>{value}</Text>
       {hint ? <Muted style={{ fontSize: 12 }}>{hint}</Muted> : null}
     </Card>
   );
