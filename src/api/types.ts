@@ -13,6 +13,7 @@ import type {
   ServiceInput,
   Subscription,
 } from '../lib/types';
+import type { PlanId } from '../lib/plans';
 
 export type SignUpInput = {
   email: string;
@@ -68,6 +69,11 @@ export interface Api {
   getSubscription(businessId: string): Promise<Subscription | null>;
   /** Envia a compra do Google Play para o servidor validar e ativar a assinatura. */
   verifyPlayPurchase(input: { productId: string; purchaseToken: string }): Promise<Subscription>;
+  /**
+   * Só no modo demonstração: simula a escolha de um plano (sem Google Play),
+   * para testar Essencial/Profissional/Premium no navegador.
+   */
+  demoSetPlan?(plan: PlanId, period: 'monthly' | 'yearly'): Promise<Subscription>;
 }
 
 /** Ids de uma categoria e de todas as subcategorias abaixo dela. */

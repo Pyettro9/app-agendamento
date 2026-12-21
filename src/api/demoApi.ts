@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CATEGORY_TREE, type CategorySeed } from '../data/categories';
 import { defaultHours, toMinutes } from '../lib/availability';
 import { normalize } from '../lib/format';
+import { PLAY_PRODUCT_IDS, planFromProductId, type PlanId } from '../lib/plans';
 import type {
   Appointment,
   Business,
@@ -102,6 +103,27 @@ async function me(): Promise<User> {
   return u;
 }
 const pause = () => new Promise((r) => setTimeout(r, 120));
+
+/** Simula uma assinatura paga do plano escolhido (sem Google Play). */
+async function setDemoPlan(biz: Business | null, plan: PlanId, period: 'monthly' | 'yearly'): Promise<Subscription> {
+  if (!biz) throw new Error('Cadastre sua empresa primeiro.');
+  const db = await load();
+  let s = db.subscriptions.find((x) => x.business_id === biz.id);
+  if (!s) {
+    s = { business_id: biz.id, status: 'active', provider: 'google_play', product_id: null, current_period_end: null };
+    db.subscriptions.push(s);
+  }
+  Object.assign(s, {
+    status: 'active',
+    provider: 'google_play',
+    product_id: PLAY_PRODUCT_IDS[plan],
+    plan,
+    billing_period: period,
+    current_period_end: inDays(period === 'yearly' ? 365 : 30),
+  });
+  await save();
+  return { ...s };
+}
 
 function isActive(db: DB, bizId: string) {
   const s = db.subscriptions.find((x) => x.business_id === bizId);
@@ -315,21 +337,18 @@ export const demoApi: Api = {
   },
 
   async getSubscription(businessId) {
-    return (await load()).subscriptions.find((s) => s.business_id === businessId) ?? null;
+    const s = (await load()).subscriptions.find((x) => x.business_id === businessId);
+    // Cópia: o objeto guardado é alterado no lugar e o React precisa ver um novo.
+    return s ? { ...s } : null;
   },
   async verifyPlayPurchase({ productId, purchaseToken }) {
-    const biz = await this.getMyBusiness();
-    if (!biz) throw new Error('Cadastre sua empresa primeiro.');
-    const db = await load();
-    let s = db.subscriptions.find((x) => x.business_id === biz.id);
-    if (!s) {
-      s = { business_id: biz.id, status: 'active', provider: 'google_play', product_id: productId, current_period_end: inDays(30) };
-      db.subscriptions.push(s);
-    }
-    Object.assign(s, { status: 'active', provider: 'google_play', product_id: productId, current_period_end: inDays(30) });
     void purchaseToken;
-    await save();
-    return s;
+    const plan = planFromProductId(productId);
+    if (!plan) throw new Error('Produto desconhecido.');
+    return setDemoPlan(await this.getMyBusiness(), plan, 'monthly');
+  },
+  async demoSetPlan(plan, period) {
+    return setDemoPlan(await this.getMyBusiness(), plan, period);
   },
 };
 
