@@ -38,6 +38,10 @@ export function computeSlots(opts: {
   now?: Date;
   /** Essencial: bloqueios (horário, folga, feriado). */
   blocks?: BusySlot[];
+  /** Plano Profissional: considera só a agenda deste profissional. */
+  professionalId?: string | null;
+  /** Plano Profissional ("qualquer um"): horário livre se ao menos um destes estiver livre. */
+  professionalIds?: string[];
 }): Slot[] {
   const { day, hours, durationMin, stepMin, busy } = opts;
   const now = opts.now ?? new Date();
@@ -49,7 +53,9 @@ export function computeSlots(opts: {
   const bEnd = hours.break_end ? toMinutes(hours.break_end) : null;
   const step = Math.max(5, stepMin);
 
-  const busyRanges = [...busy, ...(opts.blocks ?? [])].map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()]);
+  const busyRanges = busy.map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()]);
+  // Bloqueios valem para todos os profissionais.
+  const blockRanges = (opts.blocks ?? []).map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()]);
   const slots: Slot[] = [];
 
   for (let t = open; t + durationMin <= close; t += step) {
@@ -62,7 +68,8 @@ export function computeSlots(opts: {
 
     const s = start.getTime();
     const e = finish.getTime();
-    if (busyRanges.some(([bs, be]) => s < be && e > bs)) continue;
+    if (blockRanges.some(([bs, be]) => s < be && e > bs)) continue;
+    if (!isFreeForProfessionals(busy, busyRanges, s, e, opts.professionalId, opts.professionalIds)) continue;
 
     slots.push({ start, end: finish, label: fromMinutes(t) });
   }
@@ -75,6 +82,31 @@ export function isDayBlocked(day: Date, blocks: BusySlot[] | undefined): boolean
   const start = atMinutes(day, 0).getTime();
   const end = atMinutes(day, 24 * 60).getTime();
   return blocks.some((b) => new Date(b.starts_at).getTime() <= start && new Date(b.ends_at).getTime() >= end);
+}
+
+/**
+ * Agenda por profissional. Sem profissional informado, qualquer ocupado bloqueia
+ * (comportamento original). Ocupados sem profissional bloqueiam todos.
+ */
+function isFreeForProfessionals(
+  busy: BusySlot[],
+  ranges: number[][],
+  s: number,
+  e: number,
+  professionalId?: string | null,
+  professionalIds?: string[],
+): boolean {
+  const freeFor = (pid?: string) =>
+    !ranges.some(([bs, be], i) => s < be && e > bs && (pid === undefined || !busy[i].professional_id || busy[i].professional_id === pid));
+  if (professionalId) return freeFor(professionalId);
+  if (professionalIds?.length) return professionalIds.some((pid) => freeFor(pid));
+  return freeFor();
+}
+
+/** "Qualquer um": o primeiro profissional livre no horário (ordem da lista). */
+export function firstFreeProfessional(busy: BusySlot[], start: Date, end: Date, professionalIds: string[]): string | null {
+  const ranges = busy.map((b) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()]);
+  return professionalIds.find((pid) => isFreeForProfessionals(busy, ranges, start.getTime(), end.getTime(), pid)) ?? null;
 }
 
 /** Horário padrão para empresa nova: seg-sex 09-18 com almoço, sáb 09-13, dom fechado. */

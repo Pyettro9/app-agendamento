@@ -1,6 +1,6 @@
 // Teste rápido da lógica de horários: node scripts/test-availability.ts
 import assert from 'node:assert/strict';
-import { computeSlots, isDayBlocked } from '../src/lib/availability.ts';
+import { computeSlots, firstFreeProfessional, isDayBlocked } from '../src/lib/availability.ts';
 
 const day = new Date(2030, 0, 7); // segunda-feira
 const hours = { weekday: 1, closed: false, opens: '09:00', closes: '12:00', break_start: '10:00', break_end: '10:30' };
@@ -37,5 +37,18 @@ assert.equal(computeSlots({ day, hours, durationMin: 30, stepMin: 30, busy: [], 
 assert.equal(isDayBlocked(day, dayOff), true);
 assert.equal(isDayBlocked(day, blockSlot), false);
 assert.equal(isDayBlocked(new Date(2030, 0, 8), dayOff), false);
+// Plano Profissional: agenda por profissional
+const busyAna = [{ starts_at: new Date(2030, 0, 7, 9, 0).toISOString(), ends_at: new Date(2030, 0, 7, 9, 30).toISOString(), professional_id: 'ana' }];
+s = computeSlots({ day, hours, durationMin: 30, stepMin: 30, busy: busyAna, now: past, professionalId: 'ana' });
+assert.equal(s[0].label, '09:30');
+s = computeSlots({ day, hours, durationMin: 30, stepMin: 30, busy: busyAna, now: past, professionalId: 'bia' });
+assert.equal(s[0].label, '09:00');
+// "Qualquer um": 09:00 livre porque a Bia está livre
+s = computeSlots({ day, hours, durationMin: 30, stepMin: 30, busy: busyAna, now: past, professionalIds: ['ana', 'bia'] });
+assert.equal(s[0].label, '09:00');
+assert.equal(firstFreeProfessional(busyAna, new Date(2030, 0, 7, 9, 0), new Date(2030, 0, 7, 9, 30), ['ana', 'bia']), 'bia');
+// Sem profissional informado: comportamento original (qualquer ocupado bloqueia)
+s = computeSlots({ day, hours, durationMin: 30, stepMin: 30, busy: busyAna, now: past });
+assert.equal(s[0].label, '09:30');
 
 console.log('OK: todos os testes de horários passaram');

@@ -6,7 +6,7 @@ import { Button, Card, Chip, Empty, ErrorText, Field, Loading, Muted, Screen, Se
 import { useApp } from '../../context/AppContext';
 import { computeSlots, isDayBlocked, WEEKDAYS_SHORT, type Slot } from '../../lib/availability';
 import { addDays, formatDate, formatDuration, formatPrice, formatTime, sameDay, startOfDay } from '../../lib/format';
-import type { Business, BusinessHours, BusySlot, Service } from '../../lib/types';
+import { professionalServes, type Business, type BusinessHours, type BusySlot, type Professional, type Service } from '../../lib/types';
 import { colors, radius, space } from '../../theme';
 
 const DAYS_AHEAD = 30;
@@ -29,12 +29,16 @@ export default function AgendarScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<null | { status: string; when: string }>(null);
+  // Plano Profissional: profissional escolhido (null = qualquer um)
+  const [pros, setPros] = useState<Professional[]>([]);
+  const [proId, setProId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!id) return;
-    Promise.all([api.getBusiness(id), api.listServices(id), api.getHours(id)])
-      .then(([b, s, h]) => {
+    Promise.all([api.getBusiness(id), api.listServices(id), api.getHours(id), api.listBookingProfessionals(id).catch(() => [])])
+      .then(([b, s, h, p]) => {
         setBiz(b);
+        setPros(p);
         setServices(s);
         setHours(h);
         if (!service && s.length === 1) setServiceId(s[0].id);
@@ -58,7 +62,7 @@ export default function AgendarScreen() {
     if (!id) return;
     setLoadingSlots(true);
     api
-      .getBusySlots(id, d, addDays(d, 1))
+      .getProfessionalBusySlots(id, d, addDays(d, 1))
       .then(setBusy)
       .catch(() => setBusy([]))
       .finally(() => setLoadingSlots(false));
@@ -71,13 +75,31 @@ export default function AgendarScreen() {
   }, [id, day]);
 
   const svc = services.find((s) => s.id === serviceId);
+  const eligible = useMemo(() => pros.filter((p) => professionalServes(p, serviceId)), [pros, serviceId]);
+  const choosePro = eligible.length > 1;
+  const pro = eligible.find((p) => p.id === proId) ?? null;
+  const step = (n: number) => n + (choosePro ? 1 : 0);
+  // Se o profissional escolhido não atende o serviço, vale "qualquer um" (pro = null).
+  const pickPro = (pid: string | null) => {
+    setProId(pid);
+    setSlot(null);
+  };
   const days = useMemo(() => Array.from({ length: DAYS_AHEAD }, (_, i) => addDays(startOfDay(new Date()), i)), []);
   const slots = useMemo(
     () =>
       svc && biz
-        ? computeSlots({ day, hours: hours.find((h) => h.weekday === day.getDay()), durationMin: svc.duration_min, stepMin: biz.slot_interval_min, busy, blocks })
+        ? computeSlots({
+            day,
+            hours: hours.find((h) => h.weekday === day.getDay()),
+            durationMin: svc.duration_min,
+            stepMin: biz.slot_interval_min,
+            busy,
+            professionalId: pro?.id,
+            professionalIds: eligible.map((p) => p.id),
+            blocks,
+          })
         : [],
-    [svc, biz, day, hours, busy, blocks],
+    [svc, biz, day, hours, busy, pro, eligible, blocks],
   );
 
   if (loading) return <Loading />;
@@ -120,8 +142,9 @@ export default function AgendarScreen() {
     setSaving(true);
     setError('');
     try {
-      const a = await api.createAppointment({ businessId: biz.id, serviceId: svc.id, startsAt: slot.start, notes });
-      setDone({ status: a.status, when: `${formatDate(slot.start)} às ${formatTime(slot.start)} — ${svc.name}` });
+      const a = await api.createAppointment({ businessId: biz.id, serviceId: svc.id, startsAt: slot.start, notes, professionalId: pro?.id ?? null });
+      const withName = choosePro ? pros.find((p) => p.id === a.professional_id)?.name : null;
+      setDone({ status: a.status, when: `${formatDate(slot.start)} às ${formatTime(slot.start)} — ${svc.name}${withName ? ` com ${withName}` : ''}` });
     } catch (e: any) {
       setError(e.message ?? 'Não foi possível agendar.');
       loadBusy(day);
@@ -144,9 +167,21 @@ export default function AgendarScreen() {
         </Card>
       ))}
 
+      {svc && choosePro ? (
+        <>
+          <SectionTitle>2. Escolha o profissional</SectionTitle>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            <Chip label="Qualquer um" active={!pro} onPress={() => pickPro(null)} />
+            {eligible.map((p) => (
+              <Chip key={p.id} label={p.name} active={pro?.id === p.id} onPress={() => pickPro(p.id)} />
+            ))}
+          </View>
+        </>
+      ) : null}
+
       {svc ? (
         <>
-          <SectionTitle>2. Escolha o dia</SectionTitle>
+          <SectionTitle>{step(2)}. Escolha o dia</SectionTitle>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space(2), paddingBottom: space(1), alignItems: 'flex-start' }}>
             {days.map((d) => {
               const h = hours.find((x) => x.weekday === d.getDay());
@@ -167,7 +202,7 @@ export default function AgendarScreen() {
             })}
           </ScrollView>
 
-          <SectionTitle>3. Escolha o horário</SectionTitle>
+          <SectionTitle>{step(3)}. Escolha o horário</SectionTitle>
           {loadingSlots ? (
             <Loading />
           ) : slots.length === 0 ? (
@@ -182,12 +217,13 @@ export default function AgendarScreen() {
 
           {slot ? (
             <>
-              <SectionTitle>4. Confirme</SectionTitle>
+              <SectionTitle>{step(4)}. Confirme</SectionTitle>
               <Card>
                 <Text style={{ fontWeight: '700', color: colors.text, fontSize: 16 }}>{svc.name}</Text>
                 <Muted>
                   {formatDate(slot.start)} às {slot.label} · {formatDuration(svc.duration_min)}
                 </Muted>
+                {choosePro ? <Muted>Profissional: {pro ? pro.name : 'qualquer um disponível'}</Muted> : null}
                 <Muted>{formatPrice(svc.price_cents)} — pagamento no local</Muted>
               </Card>
               <Field label="Observação (opcional)" value={notes} onChangeText={setNotes} placeholder="Ex.: primeira consulta, prefiro o profissional João..." multiline maxLength={300} />
