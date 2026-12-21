@@ -1,11 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api';
+import { planHas, TRIAL_PLAN, type Feature, type PlanId } from '../lib/plans';
 import type { Business, Subscription } from '../lib/types';
 
 type BizState = {
   loading: boolean;
   business: Business | null;
   subscription: Subscription | null;
+  /** Plano em vigor (null = sem assinatura ativa). */
+  plan: PlanId | null;
+  /** O plano atual libera este recurso? */
+  can: (feature: Feature) => boolean;
   reload: () => Promise<void>;
 };
 
@@ -30,7 +35,10 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
     reload();
   }, [reload]);
 
-  return <Ctx.Provider value={{ loading, business, subscription, reload }}>{children}</Ctx.Provider>;
+  const plan = currentPlan(subscription);
+  const can = useCallback((f: Feature) => planHas(plan, f), [plan]);
+
+  return <Ctx.Provider value={{ loading, business, subscription, plan, can, reload }}>{children}</Ctx.Provider>;
 }
 
 export function useMyBusiness(): BizState {
@@ -55,4 +63,11 @@ export function subscriptionInfo(s: Subscription | null): { active: boolean; lab
           ? 'Pagamento pendente no Google Play'
           : `Ativa até ${end?.toLocaleDateString('pt-BR')}`;
   return { active, label, daysLeft };
+}
+
+/** Plano em vigor: teste grátis libera tudo; vencida não libera nada. */
+export function currentPlan(s: Subscription | null): PlanId | null {
+  if (!s || !subscriptionInfo(s).active) return null;
+  if (s.status === 'trial') return TRIAL_PLAN;
+  return s.plan ?? 'profissional';
 }

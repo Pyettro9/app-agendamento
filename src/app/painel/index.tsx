@@ -3,6 +3,9 @@ import { useCallback, useMemo, useState } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api } from '../../api';
 import { AppointmentCard } from '../../components/AppointmentCard';
+import { MonthUsageCard } from '../../components/MonthUsageCard';
+import { ReminderButton } from '../../components/premium/ReminderButton';
+import { setReminderSent } from '../../lib/premium';
 import { Button, Card, Empty, ErrorText, Loading, Muted, Screen, SectionTitle } from '../../components/ui';
 import { subscriptionInfo, useMyBusiness } from '../../context/BusinessContext';
 import { WEEKDAYS_SHORT } from '../../lib/availability';
@@ -12,7 +15,7 @@ import type { Appointment, AppointmentStatus } from '../../lib/types';
 import { colors, radius, space } from '../../theme';
 
 export default function AgendaEmpresa() {
-  const { business, subscription, loading, reload } = useMyBusiness();
+  const { business, subscription, loading, reload, can } = useMyBusiness();
   const [day, setDay] = useState(startOfDay(new Date()));
   const [items, setItems] = useState<Appointment[]>([]);
   const [pending, setPending] = useState<Appointment[]>([]);
@@ -73,7 +76,11 @@ export default function AgendaEmpresa() {
 
   const actions = (a: Appointment) => {
     const contact = a.client_phone ? (
-      <Button title="WhatsApp" small variant="ghost" onPress={() => Linking.openURL(whatsappLink(a.client_phone!, `Olá ${a.client_name}, aqui é da ${business.name}.`))} />
+      <>
+        {/* Premium: só aparece em agendamentos futuros e se o plano libera. */}
+        <ReminderButton a={a} onSent={(x) => setReminderSent(x.id, true)} />
+        <Button title="WhatsApp" small variant="ghost" onPress={() => Linking.openURL(whatsappLink(a.client_phone!, `Olá ${a.client_name}, aqui é da ${business.name}.`))} />
+      </>
     ) : null;
     if (a.status === 'pending')
       return (
@@ -88,7 +95,7 @@ export default function AgendaEmpresa() {
       return (
         <>
           {started ? <Button title="Concluído" small onPress={() => setStatus(a, 'completed')} /> : null}
-          {started ? <Button title="Faltou" small variant="outline" onPress={() => setStatus(a, 'no_show')} /> : null}
+          {started && can('presenca') ? <Button title="Faltou" small variant="outline" onPress={() => setStatus(a, 'no_show')} /> : null}
           <Button title="Cancelar" small variant="danger" onPress={() => setStatus(a, 'cancelled', 'Cancelar este agendamento?')} />
           {contact}
         </>
@@ -127,6 +134,7 @@ export default function AgendaEmpresa() {
         </Card>
       ))}
       <View style={{ height: space(2) }} />
+      <MonthUsageCard />
       <ErrorText>{error}</ErrorText>
 
       {pending.length ? (

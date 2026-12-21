@@ -5,6 +5,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from '../context/AppContext';
 import { Loading } from '../components/ui';
 import { colors } from '../theme';
+import { appMode } from '../lib/supabase';
+import { DemoBanner, NotConfigured } from '../components/AppModeNotice';
 
 function RootStack() {
   const { ready } = useApp();
@@ -37,17 +39,27 @@ function RootStack() {
       <Stack.Screen name="categoria/[id]" options={{ title: 'Categoria' }} />
       <Stack.Screen name="busca" options={{ title: 'Buscar' }} />
       <Stack.Screen name="privacidade" options={{ title: 'Privacidade' }} />
+      <Stack.Screen name="e/[slug]" options={{ headerShown: false, title: 'Agendar' }} />
     </Stack>
   );
 }
 
 export default function RootLayout() {
-  return (
-    <SafeAreaProvider>
-      <AppProvider>
+  // Build publicado sem as chaves do Supabase (e sem EXPO_PUBLIC_DEMO=1): não abre
+  // em modo demonstração por acidente. Veja src/lib/supabase.ts.
+  if (appMode === 'unconfigured') {
+    return (
+      <SafeAreaProvider>
         <StatusBar style="dark" />
-        <RootStack />
-      </AppProvider>
-    </SafeAreaProvider>
+        <NotConfigured />
+      </SafeAreaProvider>
+    );
+  }
+  const app = (
+    <AppProvider>
+      <StatusBar style="dark" />
+      <RootStack />
+    </AppProvider>
   );
+  return <SafeAreaProvider>{appMode === 'demo' ? <DemoBanner>{app}</DemoBanner> : app}</SafeAreaProvider>;
 }

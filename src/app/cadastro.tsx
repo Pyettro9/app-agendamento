@@ -5,6 +5,7 @@ import { api } from '../api';
 import { Button, ErrorText, Field, Muted, Screen, Subtitle } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { notify } from '../lib/dialog';
+import { safeNext } from '../lib/safeRedirect';
 import type { Role } from '../lib/types';
 import { colors, radius, space } from '../theme';
 
@@ -23,7 +24,7 @@ export default function Cadastro() {
     setError('');
     if (fullName.trim().length < 2) return setError(role === 'business' ? 'Informe seu nome (responsável).' : 'Informe seu nome.');
     if (!email.includes('@')) return setError('Informe um e-mail válido.');
-    if (password.length < 6) return setError('A senha precisa ter pelo menos 6 caracteres.');
+    if (password.length < 8) return setError('A senha precisa ter pelo menos 8 caracteres.');
     setLoading(true);
     try {
       const { needsEmailConfirmation } = await api.signUp({ email, password, fullName, phone, role });
@@ -34,7 +35,7 @@ export default function Cadastro() {
       }
       await refreshProfile();
       if (role === 'business') router.replace('/painel/perfil');
-      else if (params.next) router.dismissTo(params.next as never);
+      else if (safeNext(params.next)) router.dismissTo(safeNext(params.next) as never);
       else router.replace('/inicio');
     } catch (e: any) {
       setError(e.message);
@@ -60,7 +61,12 @@ export default function Cadastro() {
       <Field label={role === 'business' ? 'Nome do responsável' : 'Seu nome'} value={fullName} onChangeText={setFullName} autoComplete="name" placeholder="Nome completo" />
       <Field label="Telefone / WhatsApp" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" placeholder="(00) 00000-0000" />
       <Field label="E-mail" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="voce@email.com" />
-      <Field label="Senha" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" placeholder="Mínimo 6 caracteres" />
+      <Field label="Senha" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" placeholder="Mínimo 8 caracteres" />
+      {api.mode === 'demo' ? (
+        <Muted style={{ color: colors.warning, marginTop: -space(1), marginBottom: space(2) }}>
+          Modo demonstração: a conta fica salva só neste aparelho. Não use uma senha que você usa em outros lugares.
+        </Muted>
+      ) : null}
       <ErrorText>{error}</ErrorText>
       <Button title={role === 'business' ? 'Criar conta da empresa' : 'Criar minha conta'} onPress={submit} loading={loading} />
       <Muted style={{ textAlign: 'center', marginTop: space(4) }}>Ao criar a conta você concorda com a nossa Política de Privacidade.</Muted>

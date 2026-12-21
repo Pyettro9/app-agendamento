@@ -5,14 +5,23 @@ import type {
   Business,
   BusinessHours,
   Category,
+  Client,
+  Professional,
   Profile,
   Service,
   Subscription,
+  TimeBlock,
 } from '../lib/types';
+import type { ReportAppointment } from '../lib/reports';
+import { premiumMethods } from './premium';
 import { categoryIdsMatchingText, descendantIds, type Api } from './types';
 
 const BUSINESS_COLS =
-  'id, owner_id, name, description, category_id, phone, whatsapp, address, city, state, lat, lng, logo_url, requires_confirmation, slot_interval_min, is_published';
+  // slug e brand_color: plano Essencial (migração 0005)
+  'id, owner_id, name, description, category_id, phone, whatsapp, address, city, state, lat, lng, logo_url, requires_confirmation, slot_interval_min, is_published, slug, brand_color';
+
+const PROFESSIONAL_COLS = 'id, business_id, name, active, service_ids, sort';
+const CLIENT_COLS = 'id, business_id, profile_id, name, phone, notes, created_at';
 
 function fail(error: { message: string } | null): void {
   if (error) throw new Error(translateError(error.message));
@@ -22,8 +31,13 @@ function translateError(msg: string): string {
   if (msg.includes('Invalid login credentials')) return 'E-mail ou senha incorretos.';
   if (msg.includes('User already registered')) return 'Este e-mail já está cadastrado.';
   if (msg.includes('Email not confirmed')) return 'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).';
-  if (msg.includes('Password should be')) return 'A senha precisa ter pelo menos 6 caracteres.';
+  if (msg.includes('Password should be')) return 'A senha precisa ter pelo menos 8 caracteres, com letras e números.';
+  if (/weak|pwned|leaked/i.test(msg)) return 'Esta senha é fraca ou já apareceu em vazamentos de dados. Escolha outra.';
   if (msg.includes('appointments_no_overlap')) return 'Esse horário acabou de ser ocupado. Escolha outro.';
+  if (msg.includes('businesses_slug_key')) return 'Este link já está em uso por outra empresa. Escolha outro.';
+  if (msg.includes('businesses_slug_format')) return 'Link inválido: use de 3 a 40 letras minúsculas, números ou hífen.';
+  if (msg.includes('businesses_brand_color_format')) return 'Cor inválida. Use o formato #RRGGBB.';
+  if (msg.includes('row-level security') && msg.includes('time_blocks')) return 'Bloqueios não estão disponíveis no seu plano.';
   return msg;
 }
 
@@ -36,6 +50,18 @@ async function uid(): Promise<string> {
   if (!id) throw new Error('Faça login para continuar.');
   return id;
 }
+
+// Premium: o servidor confere o dono e o plano (supabase/migrations/0007_premium.sql).
+const listPremiumAppointments: Api['listPremiumAppointments'] = async (businessId, from, to, feature) => {
+  const { data, error } = await getSupabase().rpc('premium_appointments', {
+    p_business: businessId,
+    p_from: from.toISOString(),
+    p_to: to.toISOString(),
+    p_feature: feature,
+  });
+  fail(error);
+  return (data ?? []) as ReportAppointment[];
+};
 
 export const supabaseApi: Api = {
   mode: 'supabase',
@@ -213,7 +239,7 @@ export const supabaseApi: Api = {
     return data ?? [];
   },
 
-  async createAppointment({ businessId, serviceId, startsAt, notes }) {
+  async createAppointment({ businessId, serviceId, startsAt, notes, professionalId }) {
     const client_id = await uid();
     const { data, error } = await getSupabase()
       .from('appointments')
@@ -225,6 +251,8 @@ export const supabaseApi: Api = {
         // ends_at e status são definidos pelo servidor; enviamos um valor provisório válido
         ends_at: new Date(startsAt.getTime() + 60_000).toISOString(),
         notes: notes ?? '',
+        // null = "qualquer um": o servidor escolhe o primeiro profissional livre
+        ...(professionalId ? { professional_id: professionalId } : {}),
       })
       .select('*')
       .single();
@@ -261,6 +289,82 @@ export const supabaseApi: Api = {
     fail(error);
   },
 
+  // Profissional
+  async listProfessionals(businessId, includeInactive = false) {
+    let q = getSupabase().from('professionals').select(PROFESSIONAL_COLS).eq('business_id', businessId);
+    if (!includeInactive) q = q.eq('active', true);
+    const { data, error } = await q.order('sort').order('created_at');
+    fail(error);
+    return (data ?? []) as Professional[];
+  },
+
+  async saveProfessional(businessId, { id, ...rest }) {
+    const row = { ...rest, name: rest.name.trim().slice(0, 80) };
+    const sb = getSupabase().from('professionals');
+    if (id) {
+      const { data, error } = await sb.update(row).eq('id', id).select(PROFESSIONAL_COLS).single();
+      fail(error);
+      return data as Professional;
+    }
+    const all = await this.listProfessionals(businessId, true);
+    const sort = Math.max(-1, ...all.map((p) => p.sort)) + 1;
+    const { data, error } = await sb.insert({ ...row, business_id: businessId, sort }).select(PROFESSIONAL_COLS).single();
+    fail(error);
+    return data as Professional;
+  },
+
+  async listBookingProfessionals(businessId) {
+    const { data, error } = await getSupabase().rpc('list_booking_professionals', { p_business: businessId });
+    fail(error);
+    return (data ?? []) as Professional[];
+  },
+
+  async getProfessionalBusySlots(businessId, from, to) {
+    const { data, error } = await getSupabase().rpc('get_busy_slots_by_professional', {
+      p_business: businessId,
+      p_from: from.toISOString(),
+      p_to: to.toISOString(),
+    });
+    fail(error);
+    return data ?? [];
+  },
+
+  async listClients(businessId, search) {
+    let q = getSupabase().from('clients').select(CLIENT_COLS).eq('business_id', businessId).limit(500);
+    const text = (search ?? '').trim().replace(/[%,()*]/g, ' ');
+    if (text) {
+      const digits = text.replace(/\D/g, '');
+      const parts = [`name.ilike.%${text}%`];
+      if (digits) parts.push(`phone.ilike.%${digits}%`);
+      q = q.or(parts.join(','));
+    }
+    const { data, error } = await q.order('name');
+    fail(error);
+    return (data ?? []) as Client[];
+  },
+
+  async getClient(id) {
+    const { data, error } = await getSupabase().from('clients').select(CLIENT_COLS).eq('id', id).maybeSingle();
+    fail(error);
+    return (data as Client) ?? null;
+  },
+
+  async saveClient(businessId, { id, ...rest }) {
+    const row = { name: rest.name.trim(), phone: rest.phone?.trim() || null, notes: rest.notes.trim() };
+    const sb = getSupabase().from('clients');
+    const { data, error } = id
+      ? await sb.update(row).eq('id', id).select(CLIENT_COLS).single()
+      : await sb.insert({ ...row, business_id: businessId }).select(CLIENT_COLS).single();
+    fail(error);
+    return data as Client;
+  },
+
+  async listClientAppointments(clientId) {
+    const { data, error } = await getSupabase().rpc('client_history', { p_client: clientId });
+    fail(error);
+    return (data ?? []) as Appointment[];
+  },
+
   async getSubscription(businessId) {
     const { data, error } = await getSupabase().from('subscriptions').select('*').eq('business_id', businessId).maybeSingle();
     fail(error);
@@ -274,4 +378,87 @@ export const supabaseApi: Api = {
     if (error) throw new Error('Não foi possível validar a assinatura. Tente novamente.');
     return data as Subscription;
   },
+
+  // Essencial
+  async getBusinessBySlug(slug) {
+    const { data, error } = await getSupabase()
+      .from('businesses')
+      .select(BUSINESS_COLS)
+      .eq('slug', slug.trim().toLowerCase())
+      .eq('is_published', true)
+      .maybeSingle();
+    fail(error);
+    return (data as Business) ?? null;
+  },
+
+  async isSlugAvailable(slug) {
+    const { data, error } = await getSupabase().rpc('slug_is_available', { p_slug: slug });
+    fail(error);
+    return !!data;
+  },
+
+  async saveMyBranding({ slug, brand_color }) {
+    const owner_id = await uid();
+    const { data, error } = await getSupabase()
+      .from('businesses')
+      .update({ slug: slug.trim().toLowerCase(), brand_color: brand_color || null })
+      .eq('owner_id', owner_id)
+      .select(BUSINESS_COLS)
+      .single();
+    fail(error);
+    return data as Business;
+  },
+
+  async listTimeBlocks(businessId, from, to) {
+    const { data, error } = await getSupabase()
+      .from('time_blocks')
+      .select('id, business_id, kind, starts_at, ends_at, reason')
+      .eq('business_id', businessId)
+      .lt('starts_at', to.toISOString())
+      .gt('ends_at', from.toISOString())
+      .order('starts_at');
+    fail(error);
+    return (data ?? []) as TimeBlock[];
+  },
+
+  async addTimeBlocks(businessId, blocks) {
+    if (!blocks.length) return [];
+    const rows = blocks.map((b) => ({
+      business_id: businessId,
+      kind: b.kind,
+      starts_at: b.starts_at.toISOString(),
+      ends_at: b.ends_at.toISOString(),
+      reason: b.reason ?? '',
+    }));
+    const { data, error } = await getSupabase().from('time_blocks').insert(rows).select('id, business_id, kind, starts_at, ends_at, reason');
+    fail(error);
+    return (data ?? []) as TimeBlock[];
+  },
+
+  async deleteTimeBlock(id) {
+    const { error } = await getSupabase().from('time_blocks').delete().eq('id', id);
+    fail(error);
+  },
+
+  async getBlockedSlots(businessId, from, to) {
+    const { data, error } = await getSupabase().rpc('get_blocked_slots', {
+      p_business: businessId,
+      p_from: from.toISOString(),
+      p_to: to.toISOString(),
+    });
+    fail(error);
+    return data ?? [];
+  },
+
+  async countMonthAppointments(businessId, month = new Date()) {
+    const { data, error } = await getSupabase().rpc('business_month_usage', {
+      p_business: businessId,
+      p_month: month.toISOString(),
+    });
+    fail(error);
+    return Number(data ?? 0);
+  },
+  // Premium
+  listPremiumAppointments,
+  ...premiumMethods(listPremiumAppointments),
 };

@@ -1,7 +1,10 @@
 // Utilitários para consultar o Google Play Developer API a partir das Edge Functions.
-// Segredos necessários (supabase secrets set ...):
+// Segredos necessários (supabase secrets set ...). NUNCA coloque estes valores no
+// .env do app nem no GitHub: eles ficam só no Supabase.
 //   GOOGLE_SERVICE_ACCOUNT_JSON  — JSON da conta de serviço com acesso ao Play Console
 //   PLAY_PACKAGE_NAME            — ex.: com.agendacerta.app
+// SUPABASE_URL, SUPABASE_ANON_KEY e SUPABASE_SERVICE_ROLE_KEY o próprio Supabase
+// fornece às funções; a service_role só existe aqui dentro do servidor.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const b64url = (data: ArrayBuffer | string) => {
@@ -41,10 +44,48 @@ async function googleAccessToken(): Promise<string> {
   return json.access_token;
 }
 
+// ---------------------------------------------------------------------
+// Planos: mesmos IDs de src/lib/plans.ts (PLAY_PRODUCT_IDS) e dos planos base
+// de src/lib/billing.ts — mantenha iguais. Só estes produtos são aceitos.
+// ---------------------------------------------------------------------
+export type PlanId = 'essencial' | 'profissional' | 'premium';
+export type BillingPeriod = 'monthly' | 'yearly';
+
+export const PRODUCT_PLANS: Record<string, PlanId> = {
+  plano_essencial: 'essencial',
+  plano_profissional: 'profissional',
+  plano_premium: 'premium',
+  // Produto antigo único: quem já assinava continua no Profissional.
+  assinatura_mensal: 'profissional',
+};
+
+export const BASE_PLAN_PERIODS: Record<string, BillingPeriod> = {
+  mensal: 'monthly',
+  anual: 'yearly',
+};
+
+export function isKnownProduct(productId: unknown): productId is string {
+  return typeof productId === 'string' && Object.prototype.hasOwnProperty.call(PRODUCT_PLANS, productId);
+}
+
+export function planFromProductId(productId: string | null | undefined): PlanId | null {
+  return productId && isKnownProduct(productId) ? PRODUCT_PLANS[productId] : null;
+}
+
+/** Plano base desconhecido (ex.: produto antigo sem "anual") conta como mensal. */
+export function periodFromBasePlanId(basePlanId: string | null | undefined): BillingPeriod {
+  return (basePlanId && BASE_PLAN_PERIODS[basePlanId]) || 'monthly';
+}
+
 export type PlayState = {
   status: 'active' | 'past_due' | 'canceled' | 'expired';
   productId: string | null;
+  basePlanId: string | null;
+  plan: PlanId | null;
+  period: BillingPeriod;
   expiry: string | null;
+  /** Token da assinatura substituída (troca de plano), se houver. */
+  linkedPurchaseToken: string | null;
 };
 
 /** Consulta purchases.subscriptionsv2 e traduz para o status do nosso banco. */
@@ -58,7 +99,11 @@ export async function fetchPlaySubscription(purchaseToken: string): Promise<Play
   );
   if (!res.ok) throw new Error(`Google Play respondeu ${res.status}`);
   const sub = await res.json();
-  const line = (sub.lineItems ?? [])[0] ?? {};
+  // Na troca de plano pode haver mais de um item; vale o que vence por último.
+  const items: any[] = sub.lineItems ?? [];
+  const line = items.reduce((a, b) => (String(b.expiryTime ?? '') > String(a.expiryTime ?? '') ? b : a), items[0] ?? {});
+  const productId: string | null = line.productId ?? null;
+  const basePlanId: string | null = line.offerDetails?.basePlanId ?? null;
   const map: Record<string, PlayState['status']> = {
     SUBSCRIPTION_STATE_ACTIVE: 'active',
     SUBSCRIPTION_STATE_IN_GRACE_PERIOD: 'past_due',
@@ -70,8 +115,12 @@ export async function fetchPlaySubscription(purchaseToken: string): Promise<Play
   };
   return {
     status: map[sub.subscriptionState] ?? 'expired',
-    productId: line.productId ?? null,
+    productId,
+    basePlanId,
+    plan: planFromProductId(productId),
+    period: periodFromBasePlanId(basePlanId),
     expiry: line.expiryTime ?? null,
+    linkedPurchaseToken: sub.linkedPurchaseToken ?? null,
   };
 }
 
@@ -81,9 +130,42 @@ export function adminClient() {
   });
 }
 
+/** Compara dois textos sem vazar, pelo tempo de resposta, quantos caracteres batem. */
+export function safeEqual(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(a);
+  const y = new TextEncoder().encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
+/**
+ * Confere um token OIDC emitido pelo Google (ex.: o que o Pub/Sub envia no push
+ * autenticado). O endpoint tokeninfo do Google valida assinatura e validade;
+ * aqui conferimos emissor, conta de serviço e público.
+ */
+export async function verifyGoogleIdToken(idToken: string, expectedEmail: string, expectedAudience: string | null): Promise<boolean> {
+  try {
+    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
+    if (!res.ok) return false;
+    const c = await res.json();
+    const issOk = c.iss === 'https://accounts.google.com' || c.iss === 'accounts.google.com';
+    const emailOk = c.email === expectedEmail && (c.email_verified === true || c.email_verified === 'true');
+    const audOk = !expectedAudience || c.aud === expectedAudience;
+    const notExpired = Number(c.exp) * 1000 > Date.now();
+    return issOk && emailOk && audOk && notExpired;
+  } catch {
+    return false;
+  }
+}
+
+// CORS aberto não é risco aqui: as funções exigem o token do usuário no
+// cabeçalho Authorization (não usam cookies), então outro site não consegue
+// agir em nome de ninguém.
 export const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
 export function json(body: unknown, status = 200) {
